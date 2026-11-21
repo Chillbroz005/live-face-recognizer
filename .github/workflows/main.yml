@@ -1,0 +1,70 @@
+name: Build & Release Live Face Recognizer APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.7
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Prepare APK Release Files
+        run: |
+          mkdir -p release-files
+          cp app/build/outputs/apk/debug/app-debug.apk release-files/LiveFaceRecognizer-v1.0.${{ github.run_number }}.apk
+          cp app/build/outputs/apk/debug/app-debug.apk release-files/LiveFaceRecognizer-latest.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiveFaceRecognizer-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: Live Face Recognizer Release v1.0.${{ github.run_number }}
+          body: |
+            ## Live Face Recognizer Release v1.0.${{ github.run_number }}
+
+            ### ✨ What's New:
+            - **Indexed Faces Viewer with Zoom**: Tap the left-side grid icon or "View Faces" to browse all indexed reference people with full pinch-to-zoom and panning.
+            - **Accurate Real-Time Face Alignment**: Fixed camera sensor rotation and preview aspect-ratio offsets so bounding boxes precisely wrap faces.
+            - **EXIF-Oriented Reference Indexing**: Corrects phone portrait/landscape photo orientations so embeddings are extracted from upright reference faces.
+            - **Biometric Matching**: Powered by MobileFaceNet (192-d embeddings) with customizable sensitivity (Strict/Balanced/Relaxed).
+            - **Authenticated In-App Updater**: Direct downloads and seamless installation from private GitHub releases.
+
+            ### 📦 Downloads:
+            - **Direct APK**: [LiveFaceRecognizer-v1.0.${{ github.run_number }}.apk](https://github.com/${{ github.repository }}/releases/download/v1.0.${{ github.run_number }}/LiveFaceRecognizer-v1.0.${{ github.run_number }}.apk)
+            - **Latest APK**: [LiveFaceRecognizer-latest.apk](https://github.com/${{ github.repository }}/releases/download/v1.0.${{ github.run_number }}/LiveFaceRecognizer-latest.apk)
+          files: |
+            release-files/LiveFaceRecognizer-v1.0.${{ github.run_number }}.apk
+            release-files/LiveFaceRecognizer-latest.apk
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

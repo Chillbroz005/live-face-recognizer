@@ -1,0 +1,20 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Light Rays -->
+    <path
+        android:strokeColor="#FFFBBF24"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:pathData="M12,1 L12,2.5 M4,3 L5.5,4.5 M20,3 L18.5,4.5" />
+    <!-- Flashlight body -->
+    <path
+        android:fillColor="#FFFBBF24"
+        android:pathData="M6,5 L18,5 L18,8 L16,11 L16,21 C16,21.6 15.6,22 15,22 L9,22 C8.4,22 8,21.6 8,21 L8,11 L6,8 L6,5 Z" />
+    <!-- Center switch button -->
+    <path
+        android:fillColor="#FF0F172A"
+        android:pathData="M11,13 L13,13 L13,16 L11,16 Z" />
+</vector>

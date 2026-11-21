@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">Live Face Recognizer</string>
+    <string name="title_live_scanner">Live Face Matcher</string>
+    <string name="label_selected_folder">Reference Photo Folder</string>
+    <string name="no_folder_selected">No folder selected. Tap below to choose reference photos folder.</string>
+    <string name="btn_select_folder">Select Reference Folder</string>
+    <string name="btn_change_folder">Change Folder</string>
+    <string name="btn_reindex_folder">Re-index Faces</string>
+    <string name="title_detection_history">Detection History</string>
+    <string name="empty_history">No face matches detected yet.</string>
+    <string name="notification_channel_name">Face Match Alerts</string>
+    <string name="notification_channel_desc">Alerts when a known person is detected in live camera</string>
+    <string name="sensitivity_strict">Strict (70%)</string>
+    <string name="sensitivity_balanced">Balanced (60%)</string>
+    <string name="sensitivity_relaxed">Relaxed / Low Light (52%)</string>
+</resources>

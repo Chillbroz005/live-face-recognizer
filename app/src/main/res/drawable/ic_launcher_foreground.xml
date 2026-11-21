@@ -1,0 +1,78 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Glowing Scanner Reticle Corners -->
+    <!-- Top-Left Corner -->
+    <path
+        android:strokeColor="#06B6D4"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M24,36 L24,24 L36,24" />
+
+    <!-- Top-Right Corner -->
+    <path
+        android:strokeColor="#06B6D4"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M72,24 L84,24 L84,36" />
+
+    <!-- Bottom-Left Corner -->
+    <path
+        android:strokeColor="#06B6D4"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M24,72 L24,84 L36,84" />
+
+    <!-- Bottom-Right Corner -->
+    <path
+        android:strokeColor="#06B6D4"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M72,84 L84,84 L84,72" />
+
+    <!-- Biometric Face Outline -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M39,44 C39,33 46,28 54,28 C62,28 69,33 69,44 C69,58 63,69 54,73 C45,69 39,58 39,44 Z" />
+
+    <!-- Eyes Recognition Targets -->
+    <!-- Left Eye Target -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M46,45m-3,0a3,3 0 1,1 6,0a3,3 0 1,1 -6,0" />
+    <!-- Right Eye Target -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M62,45m-3,0a3,3 0 1,1 6,0a3,3 0 1,1 -6,0" />
+
+    <!-- Nose / Center Landmark -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M54,54m-2,0a2,2 0 1,1 4,0a2,2 0 1,1 -4,0" />
+
+    <!-- Mouth Landmark Line -->
+    <path
+        android:strokeColor="#38BDF8"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M48,63 Q54,67 60,63" />
+
+    <!-- Laser Scanning Beam (horizontal laser across the middle) -->
+    <path
+        android:strokeColor="#10B981"
+        android:strokeWidth="2.5"
+        android:strokeLineCap="round"
+        android:pathData="M18,52 L90,52" />
+
+</vector>

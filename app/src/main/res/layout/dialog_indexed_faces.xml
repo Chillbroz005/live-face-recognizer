@@ -1,0 +1,202 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/background">
+
+    <!-- Top Header Bar -->
+    <LinearLayout
+        android:id="@+id/headerBar"
+        android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize"
+        android:layout_alignParentTop="true"
+        android:background="@color/surface"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:gravity="center_vertical">
+
+        <ImageButton
+            android:id="@+id/btnCloseIndexed"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Close"
+            android:src="@android:drawable/ic_menu_close_clear_cancel"
+            app:tint="@color/text_primary" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="6dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Reference Faces"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textColor="@color/text_primary"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvIndexedCount"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Loading..."
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:textColor="@color/accent_cyan"
+                android:textSize="11sp" />
+
+        </LinearLayout>
+
+        <!-- Direct Add Person Button -->
+        <ImageButton
+            android:id="@+id/btnAddPersonInDialog"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/badge_background"
+            android:backgroundTint="@color/surface_elevated"
+            android:src="@drawable/ic_add_person"
+            app:tint="@color/text_primary"
+            android:contentDescription="Add Person" />
+
+        <!-- Merge People Button -->
+        <ImageButton
+            android:id="@+id/btnMergeInDialog"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/badge_background"
+            android:backgroundTint="@color/surface_elevated"
+            android:src="@drawable/ic_merge"
+            app:tint="@color/text_primary"
+            android:contentDescription="Merge People" />
+
+        <!-- Change Folder Button -->
+        <ImageButton
+            android:id="@+id/btnChangeFolderInDialog"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="@drawable/badge_background"
+            android:backgroundTint="@color/surface_elevated"
+            android:src="@drawable/ic_folder"
+            app:tint="@color/text_primary"
+            android:contentDescription="Select Folder" />
+
+        <!-- Delete All Faces Button -->
+        <ImageButton
+            android:id="@+id/btnDeleteAllInDialog"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/badge_background"
+            android:backgroundTint="#4CDC2626"
+            android:src="@drawable/ic_delete"
+            app:tint="#F87171"
+            android:contentDescription="Delete All Reference Faces" />
+
+    </LinearLayout>
+
+    <!-- Main Content Area -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/rvIndexedFaces"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:layout_below="@id/headerBar"
+        android:layout_above="@+id/layoutMergeBar"
+        android:padding="6dp"
+        android:clipToPadding="false" />
+
+    <!-- Empty State -->
+    <LinearLayout
+        android:id="@+id/layoutEmptyIndexed"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_centerInParent="true"
+        android:orientation="vertical"
+        android:gravity="center"
+        android:padding="32dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:src="@drawable/ic_folder"
+            app:tint="@color/accent_cyan" />
+
+        <TextView
+            android:id="@+id/tvEmptyIndexed"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:gravity="center"
+            android:text="No reference faces indexed yet.\nPlease select a folder with photos to begin."
+            android:textColor="@color/text_secondary"
+            android:textSize="14sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSelectFolderEmpty"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Select Reference Folder"
+            app:icon="@drawable/ic_folder"
+            app:cornerRadius="8dp" />
+
+    </LinearLayout>
+
+    <!-- Floating Merge Action Bar (Appears when in Merge Selection Mode) -->
+    <LinearLayout
+        android:id="@+id/layoutMergeBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignParentBottom="true"
+        android:background="@color/surface"
+        android:orientation="horizontal"
+        android:padding="12dp"
+        android:gravity="center_vertical"
+        android:elevation="8dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tvMergeCount"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textColor="@color/text_primary"
+            android:textStyle="bold"
+            android:textSize="14sp"
+            android:text="Select 2 or more people to merge" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCancelMerge"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Cancel"
+            android:textColor="@color/text_secondary" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnConfirmMerge"
+            style="@style/Widget.Material3.Button"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="Merge"
+            app:icon="@drawable/ic_merge"
+            android:enabled="false"
+            app:cornerRadius="8dp" />
+
+    </LinearLayout>
+
+</RelativeLayout>
