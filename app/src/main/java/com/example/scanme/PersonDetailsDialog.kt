@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
+import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.widget.EditText
@@ -46,6 +47,38 @@ class PersonDetailsDialog(
         binding.tvDetailsPersonName.text = personGroup.personName
         updatePhotoCountText()
 
+        val waHelper = WhatsAppAlertHelper(context)
+        val alertSwitch = android.widget.Switch(context).apply {
+            text = "WhatsApp Alerts"
+            setTextColor(Color.WHITE)
+            isChecked = waHelper.isPersonAlertEnabled(personGroup.personName)
+            setPadding(16, 8, 16, 8)
+            setOnCheckedChangeListener { _, isChecked ->
+                waHelper.setPersonAlertEnabled(personGroup.personName, isChecked)
+            }
+        }
+        (binding.tvDetailsPersonName.parent as? ViewGroup)?.addView(alertSwitch)
+
+        binding.btnSocialSearch.setOnClickListener {
+            val facesToSearch = if (adapter.selectedIds.isNotEmpty()) {
+                personGroup.entities.filter { adapter.selectedIds.contains(it.id) }
+            } else {
+                personGroup.entities
+            }
+            SocialSearchDialog(context, personGroup.personName, facesToSearch).show()
+        }
+
+        binding.btnToggleSelectMode.setOnClickListener {
+            val next = !adapter.isSelectionMode
+            adapter.isSelectionMode = next
+            binding.layoutPersonSelectionBar.visibility = if (next) View.VISIBLE else View.GONE
+            binding.btnToggleSelectMode.text = if (next) "Done" else "Select"
+            if (next) {
+                adapter.selectedIds.clear()
+                updateSelectionBar()
+            }
+        }
+
         binding.btnAddPhotosToPerson.setOnClickListener {
             onAddPhotosRequested(personGroup.personName)
             dismiss()
@@ -67,22 +100,99 @@ class PersonDetailsDialog(
                 .show()
         }
 
+        binding.cbSelectAllPersonPhotos.setOnClickListener {
+            val checked = binding.cbSelectAllPersonPhotos.isChecked
+            if (checked) {
+                adapter.selectedIds.addAll(personGroup.entities.map { it.id })
+            } else {
+                adapter.selectedIds.clear()
+            }
+            adapter.notifyDataSetChanged()
+            updateSelectionBar()
+        }
+
+        binding.btnSearchSelectedFaces.setOnClickListener {
+            val facesToSearch = if (adapter.selectedIds.isNotEmpty()) {
+                personGroup.entities.filter { adapter.selectedIds.contains(it.id) }
+            } else {
+                personGroup.entities
+            }
+            SocialSearchDialog(context, personGroup.personName, facesToSearch).show()
+        }
+
+        binding.btnDeleteSelectedPhotos.setOnClickListener {
+            val selected = personGroup.entities.filter { adapter.selectedIds.contains(it.id) }
+            if (selected.isEmpty()) return@setOnClickListener
+
+            AlertDialog.Builder(context)
+                .setTitle("Delete ${selected.size} Reference Photo(s)?")
+                .setMessage("Permanently remove ${selected.size} photo(s) of '${personGroup.personName}'?")
+                .setPositiveButton("Delete") { _, _ ->
+                    for (photo in selected) {
+                        personGroup.entities.removeAll { it.id == photo.id }
+                        onSinglePhotoDeleted(photo.id, personGroup.personName)
+                    }
+                    adapter.selectedIds.clear()
+                    personGroup.photoCount = personGroup.entities.size
+                    updatePhotoCountText()
+
+                    if (personGroup.entities.isEmpty()) {
+                        onPersonDeleted(personGroup.personName)
+                        dismiss()
+                    } else {
+                        adapter.submitList(personGroup.entities.toList())
+                        updateSelectionBar()
+                        Toast.makeText(context, "Deleted ${selected.size} photo(s)", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+
         adapter = IndexedFaceAdapter(
             onFaceClick = { selectedFace ->
-                PhotoZoomDialog(
-                    context,
-                    personGroup.personName,
-                    selectedFace.photoUriString
-                ).show()
+                AlertDialog.Builder(context)
+                    .setTitle(personGroup.personName)
+                    .setItems(arrayOf("View Full Photo", "Set as Main Pic")) { _, which ->
+                        if (which == 0) {
+                            PhotoZoomDialog(
+                                context,
+                                personGroup.personName,
+                                selectedFace.photoUriString
+                            ).show()
+                        } else {
+                            personGroup.primaryPhotoUri = selectedFace.photoUriString
+                            context.getSharedPreferences("scan_me_prefs", Context.MODE_PRIVATE)
+                                .edit()
+                                .putString("pref_main_pic_${personGroup.personName}", selectedFace.photoUriString)
+                                .apply()
+                            Toast.makeText(context, "Main profile photo updated!", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    .show()
             },
             onFaceDelete = { faceToDelete ->
                 confirmDeleteSinglePhoto(faceToDelete)
             }
-        )
+        ).apply {
+            onSelectionChanged = {
+                updateSelectionBar()
+            }
+        }
 
         binding.rvPersonPhotos.layoutManager = GridLayoutManager(context, 2)
         binding.rvPersonPhotos.adapter = adapter
         adapter.submitList(personGroup.entities.toList())
+    }
+
+    private fun updateSelectionBar() {
+        val count = adapter.selectedIds.size
+        val total = personGroup.entities.size
+        binding.tvPersonSelectionCount.text = "$count of $total selected"
+        binding.btnSearchSelectedFaces.text = if (count > 0) "Search ($count)" else "Search (All)"
+        binding.btnDeleteSelectedPhotos.text = if (count > 0) "Delete ($count)" else "Delete"
+        binding.btnDeleteSelectedPhotos.isEnabled = count > 0
+        binding.cbSelectAllPersonPhotos.isChecked = (count == total && total > 0)
     }
 
     private fun updatePhotoCountText() {

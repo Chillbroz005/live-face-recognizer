@@ -20,15 +20,26 @@
 
         <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="150dp">
+            android:layout_height="120dp"
+            android:paddingTop="12dp">
 
-            <ImageView
-                android:id="@+id/ivPersonThumbnail"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:scaleType="centerCrop"
-                android:background="#1E293B"
-                tools:src="@tools:sample/avatars" />
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="92dp"
+                android:layout_height="92dp"
+                android:layout_gravity="center"
+                app:cardCornerRadius="46dp"
+                app:cardElevation="0dp"
+                app:strokeColor="@color/accent_cyan"
+                app:strokeWidth="2dp">
+
+                <ImageView
+                    android:id="@+id/ivPersonThumbnail"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="centerCrop"
+                    android:background="#1E293B"
+                    tools:src="@tools:sample/avatars" />
+            </com.google.android.material.card.MaterialCardView>
 
             <!-- Merge Checkbox (visible in merge mode) -->
             <com.google.android.material.checkbox.MaterialCheckBox

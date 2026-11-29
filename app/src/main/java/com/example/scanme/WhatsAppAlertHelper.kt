@@ -64,6 +64,47 @@ class WhatsAppAlertHelper(context: Context) {
         prefs.edit().putBoolean("$KEY_PERSON_ALERT_PREFIX$personName", enabled).apply()
     }
 
+    fun sendTestAlert(onResult: (Boolean, String) -> Unit) {
+        val recipients = getAllRecipients()
+        if (recipients.isEmpty()) {
+            onResult(false, "No recipient numbers configured.")
+            return
+        }
+        val apiKey = callMeBotApiKey
+        val message = URLEncoder.encode("ScanMe Test Alert: CallMeBot is working!", "UTF-8")
+        CoroutineScope(Dispatchers.IO).launch {
+            val results = mutableListOf<String>()
+            var anySuccess = false
+            for (phone in recipients) {
+                try {
+                    val cleanPhone = phone.replace(" ", "").replace("-", "")
+                    val urlStr = if (apiKey.isNotBlank()) {
+                        "https://api.callmebot.com/whatsapp.php?phone=$cleanPhone&text=$message&apikey=$apiKey"
+                    } else {
+                        "https://api.callmebot.com/whatsapp.php?phone=$cleanPhone&text=$message"
+                    }
+                    val conn = URL(urlStr).openConnection() as HttpURLConnection
+                    conn.connectTimeout = 8000
+                    conn.readTimeout = 8000
+                    conn.requestMethod = "GET"
+                    val code = conn.responseCode
+                    conn.disconnect()
+                    if (code in 200..299) {
+                        anySuccess = true
+                        results.add("$cleanPhone: Sent (HTTP $code)")
+                    } else {
+                        results.add("$cleanPhone: Failed (HTTP $code)")
+                    }
+                } catch (e: Exception) {
+                    results.add("$phone: Error (${e.message})")
+                }
+            }
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                onResult(anySuccess, results.joinToString("\n"))
+            }
+        }
+    }
+
     fun sendPersonDetectedAlert(personName: String, confidencePercent: Int) {
         if (!isWhatsAppAlertsEnabled || !isPersonAlertEnabled(personName)) return
         val recipients = getAllRecipients()
