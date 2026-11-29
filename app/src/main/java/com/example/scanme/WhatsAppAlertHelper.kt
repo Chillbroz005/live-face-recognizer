@@ -1,0 +1,101 @@
+package com.example.scanme
+
+import android.content.Context
+import android.content.SharedPreferences
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+class WhatsAppAlertHelper(context: Context) {
+
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences("scan_me_prefs", Context.MODE_PRIVATE)
+
+    private val lastAlertSentMap = mutableMapOf<String, Long>()
+    private val ALERT_COOLDOWN_MS = 30_000L
+
+    companion object {
+        private const val KEY_RECIPIENT_COUNT = "pref_wa_recipient_count"
+        private const val KEY_RECIPIENT_PREFIX = "pref_wa_recipient_"
+        private const val KEY_CALLMEBOT_APIKEY = "pref_callmebot_apikey"
+        private const val KEY_WA_ENABLED = "pref_wa_alerts_enabled"
+        private const val KEY_PERSON_ALERT_PREFIX = "pref_person_alert_"
+        private const val DEFAULT_PHONE = ""
+        private const val DEFAULT_API_KEY = "6656254"
+    }
+
+    var isWhatsAppAlertsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_WA_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_WA_ENABLED, value).apply()
+
+    var callMeBotApiKey: String
+        get() = prefs.getString(KEY_CALLMEBOT_APIKEY, DEFAULT_API_KEY) ?: DEFAULT_API_KEY
+        set(value) = prefs.edit().putString(KEY_CALLMEBOT_APIKEY, value.trim()).apply()
+
+    fun getRecipientCount(): Int = prefs.getInt(KEY_RECIPIENT_COUNT, 1).coerceIn(1, 10)
+
+    fun setRecipientCount(count: Int) {
+        prefs.edit().putInt(KEY_RECIPIENT_COUNT, count.coerceIn(1, 10)).apply()
+    }
+
+    fun getRecipientNumber(index: Int): String {
+        val defaultVal = if (index == 1) DEFAULT_PHONE else ""
+        return prefs.getString("$KEY_RECIPIENT_PREFIX$index", defaultVal) ?: defaultVal
+    }
+
+    fun setRecipientNumber(index: Int, number: String) {
+        prefs.edit().putString("$KEY_RECIPIENT_PREFIX$index", number.trim()).apply()
+    }
+
+    fun getAllRecipients(): List<String> {
+        val count = getRecipientCount()
+        return (1..count)
+            .map { getRecipientNumber(it) }
+            .filter { it.isNotBlank() }
+    }
+
+    fun isPersonAlertEnabled(personName: String): Boolean =
+        prefs.getBoolean("$KEY_PERSON_ALERT_PREFIX$personName", true)
+
+    fun setPersonAlertEnabled(personName: String, enabled: Boolean) {
+        prefs.edit().putBoolean("$KEY_PERSON_ALERT_PREFIX$personName", enabled).apply()
+    }
+
+    fun sendPersonDetectedAlert(personName: String, confidencePercent: Int) {
+        if (!isWhatsAppAlertsEnabled || !isPersonAlertEnabled(personName)) return
+        val recipients = getAllRecipients()
+        if (recipients.isEmpty()) return
+
+        val now = System.currentTimeMillis()
+        val lastSent = lastAlertSentMap[personName] ?: 0L
+        if (now - lastSent < ALERT_COOLDOWN_MS) return
+        lastAlertSentMap[personName] = now
+
+        val apiKey = callMeBotApiKey
+        val message = "ScanMe Alert: $personName detected ($confidencePercent% match)."
+        val encodedMsg = URLEncoder.encode(message, "UTF-8")
+
+        CoroutineScope(Dispatchers.IO).launch {
+            for (phone in recipients) {
+                try {
+                    val cleanPhone = phone.replace(" ", "").replace("-", "")
+                    val urlStr = if (apiKey.isNotBlank()) {
+                        "https://api.callmebot.com/whatsapp.php?phone=$cleanPhone&text=$encodedMsg&apikey=$apiKey"
+                    } else {
+                        "https://api.callmebot.com/whatsapp.php?phone=$cleanPhone&text=$encodedMsg"
+                    }
+                    val conn = URL(urlStr).openConnection() as HttpURLConnection
+                    conn.connectTimeout = 8000
+                    conn.readTimeout = 8000
+                    conn.requestMethod = "GET"
+                    conn.responseCode
+                    conn.disconnect()
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+}

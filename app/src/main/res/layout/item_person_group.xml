@@ -6,10 +6,10 @@
     android:id="@+id/cardPersonGroup"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_margin="4dp"
+    android:layout_margin="6dp"
     app:cardBackgroundColor="@color/surface"
-    app:cardCornerRadius="12dp"
-    app:cardElevation="2dp"
+    app:cardCornerRadius="16dp"
+    app:cardElevation="4dp"
     app:strokeColor="@color/card_border"
     app:strokeWidth="1dp">
 
@@ -20,7 +20,7 @@
 
         <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="140dp">
+            android:layout_height="150dp">
 
             <ImageView
                 android:id="@+id/ivPersonThumbnail"
@@ -36,7 +36,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="top|start"
-                android:layout_margin="4dp"
+                android:layout_margin="6dp"
+                android:background="@drawable/badge_background"
+                android:backgroundTint="#CC0F172A"
                 android:visibility="gone"
                 app:buttonTint="@color/accent_cyan" />
 

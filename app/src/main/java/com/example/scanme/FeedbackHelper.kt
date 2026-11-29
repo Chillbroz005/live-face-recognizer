@@ -9,14 +9,31 @@ import android.os.Build
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.speech.tts.TextToSpeech
+import java.util.Locale
 
 class FeedbackHelper(private val context: Context) {
 
     var isSoundEnabled: Boolean = true
     var isVibrationEnabled: Boolean = true
+    var isVoiceEnabled: Boolean = true
     var soundUriString: String? = null
 
     private var activeRingtone: Ringtone? = null
+    private var tts: TextToSpeech? = null
+    private var isTtsReady = false
+
+    init {
+        try {
+            tts = TextToSpeech(context.applicationContext) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    tts?.language = Locale.getDefault()
+                    isTtsReady = true
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
 
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val manager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
@@ -63,14 +80,27 @@ class FeedbackHelper(private val context: Context) {
         }
     }
 
-    fun triggerMatchFeedback() {
+    fun speakName(name: String) {
+        if (!isVoiceEnabled || !isTtsReady || name.isBlank()) return
+        try {
+            tts?.speak(name, TextToSpeech.QUEUE_FLUSH, null, "face_match_$name")
+        } catch (_: Exception) {
+        }
+    }
+
+    fun triggerMatchFeedback(personName: String? = null) {
         playTone()
         vibrate()
+        if (!personName.isNullOrBlank()) {
+            speakName(personName)
+        }
     }
 
     fun release() {
         try {
             activeRingtone?.stop()
+            tts?.stop()
+            tts?.shutdown()
         } catch (_: Exception) {
         }
     }

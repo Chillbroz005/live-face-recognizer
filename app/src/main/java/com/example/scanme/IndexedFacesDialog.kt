@@ -63,21 +63,59 @@ class IndexedFacesDialog(
             onChangeFolder()
         }
 
+        binding.btnSettingsInDialog.setOnClickListener {
+            IndexingSettingsDialog(context) {
+                dismiss()
+                onChangeFolder()
+            }.show()
+        }
+
         binding.btnAddPersonInDialog.setOnClickListener {
             dismiss()
             onAddPersonRequested()
         }
 
+        // Globe icon triggers Mass Reverse Search across people
+        binding.btnReverseSearchInDialog.setOnClickListener {
+            if (personGroups.isEmpty()) {
+                Toast.makeText(context, "No indexed faces to search", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val selected = personGroups.filter { it.isSelected }
+            if (selected.isNotEmpty()) {
+                val allFaces = selected.flatMap { it.entities }
+                val title = if (selected.size == 1) selected.first().personName else "${selected.size} People"
+                SocialSearchDialog(context, title, allFaces).show()
+            } else {
+                // Enter Selection Mode and select all by default for Mass Reverse Search
+                adapter.isDeleteMode = true
+                adapter.isMergeMode = false
+                binding.layoutMergeBar.visibility = View.GONE
+                updateMergeButtonState(false)
+                personGroups.forEach { it.isSelected = true }
+                binding.layoutDeleteSelectionBar.visibility = View.VISIBLE
+                adapter.notifyDataSetChanged()
+                updateDeleteBarState()
+                Toast.makeText(context, "All people selected for Mass Reverse Search. Tap 'Web Search' or select specific people.", Toast.LENGTH_LONG).show()
+            }
+        }
+
+        // Trash icon toggles Multi-Selection Delete mode
         binding.btnDeleteAllInDialog.setOnClickListener {
-            androidx.appcompat.app.AlertDialog.Builder(context)
-                .setTitle("Delete All Reference Faces?")
-                .setMessage("This will permanently remove all enrolled people and reference photos from the database.\n\nThis action cannot be undone.")
-                .setPositiveButton("Delete All") { _, _ ->
-                    onDeleteAllRequested?.invoke()
-                    dismiss()
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
+            if (personGroups.isEmpty()) return@setOnClickListener
+            val nextState = !adapter.isDeleteMode
+            adapter.isDeleteMode = nextState
+            if (nextState) {
+                adapter.isMergeMode = false
+                binding.layoutMergeBar.visibility = View.GONE
+                updateMergeButtonState(false)
+                clearSelections()
+                binding.layoutDeleteSelectionBar.visibility = View.VISIBLE
+                updateDeleteBarState()
+            } else {
+                binding.layoutDeleteSelectionBar.visibility = View.GONE
+                clearSelections()
+            }
         }
 
         buildPersonGroups()
@@ -117,18 +155,48 @@ class IndexedFacesDialog(
                 confirmDeletePerson(selectedGroup)
             },
             onSelectionChanged = {
-                updateMergeBarState()
+                if (adapter.isMergeMode) updateMergeBarState()
+                if (adapter.isDeleteMode) updateDeleteBarState()
             }
         )
 
-        binding.rvIndexedFaces.layoutManager = GridLayoutManager(context, 2)
+        val prefs = context.getSharedPreferences("scan_me_prefs", Context.MODE_PRIVATE)
+        var isGridView = prefs.getBoolean("pref_indexed_grid_view", true)
+        binding.rvIndexedFaces.layoutManager = if (isGridView) {
+            GridLayoutManager(context, 2)
+        } else {
+            androidx.recyclerview.widget.LinearLayoutManager(context)
+        }
         binding.rvIndexedFaces.adapter = adapter
+
+        val btnToggleView = android.widget.Button(context).apply {
+            text = if (isGridView) "List" else "Grid"
+            setTextColor(Color.parseColor("#38BDF8"))
+            setBackgroundColor(Color.TRANSPARENT)
+            textSize = 12f
+            setPadding(12, 0, 12, 0)
+            setOnClickListener {
+                isGridView = !isGridView
+                prefs.edit().putBoolean("pref_indexed_grid_view", isGridView).apply()
+                text = if (isGridView) "List" else "Grid"
+                binding.rvIndexedFaces.layoutManager = if (isGridView) {
+                    GridLayoutManager(context, 2)
+                } else {
+                    androidx.recyclerview.widget.LinearLayoutManager(context)
+                }
+            }
+        }
+        (binding.btnMergeInDialog.parent as? ViewGroup)?.addView(btnToggleView, 2)
         adapter.submitList(personGroups.toList())
 
         // Merge mode toggle
         binding.btnMergeInDialog.setOnClickListener {
             val nextState = !adapter.isMergeMode
             adapter.isMergeMode = nextState
+            if (nextState) {
+                adapter.isDeleteMode = false
+                binding.layoutDeleteSelectionBar.visibility = View.GONE
+            }
             binding.layoutMergeBar.visibility = if (nextState) View.VISIBLE else View.GONE
             updateMergeButtonState(nextState)
             if (nextState) {
@@ -147,6 +215,70 @@ class IndexedFacesDialog(
 
         binding.btnConfirmMerge.setOnClickListener {
             showConfirmMergeDialog()
+        }
+
+        // Delete Selection mode listeners
+        binding.cbSelectAllDelete.setOnClickListener {
+            val isChecked = binding.cbSelectAllDelete.isChecked
+            personGroups.forEach { it.isSelected = isChecked }
+            adapter.notifyDataSetChanged()
+            updateDeleteBarState()
+        }
+
+        binding.btnCancelDeleteSelection.setOnClickListener {
+            adapter.isDeleteMode = false
+            binding.layoutDeleteSelectionBar.visibility = View.GONE
+            clearSelections()
+        }
+
+        binding.btnReverseSearchSelected.setOnClickListener {
+            val selected = personGroups.filter { it.isSelected }
+            if (selected.isEmpty()) return@setOnClickListener
+            val allFaces = selected.flatMap { it.entities }
+            val title = if (selected.size == 1) selected.first().personName else "${selected.size} People"
+            SocialSearchDialog(context, title, allFaces).show()
+        }
+
+        binding.btnConfirmDeleteSelected.setOnClickListener {
+            val selected = personGroups.filter { it.isSelected }
+            if (selected.isEmpty()) return@setOnClickListener
+
+            val isAll = selected.size == personGroups.size
+            if (isAll) {
+                androidx.appcompat.app.AlertDialog.Builder(context)
+                    .setTitle("Delete All Reference Faces?")
+                    .setMessage("Are you sure you want to delete ALL reference faces? All ${selected.size} people and their reference photos will be permanently removed.\n\nThis action cannot be undone.")
+                    .setPositiveButton("Delete All") { _, _ ->
+                        onDeleteAllRequested?.invoke()
+                        personGroups.clear()
+                        adapter.isDeleteMode = false
+                        binding.layoutDeleteSelectionBar.visibility = View.GONE
+                        clearSelections()
+                        adapter.submitList(personGroups.toList())
+                        updateCountHeader()
+                        Toast.makeText(context, "All reference faces deleted", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            } else {
+                androidx.appcompat.app.AlertDialog.Builder(context)
+                    .setTitle("Delete ${selected.size} Selected People?")
+                    .setMessage("Remove ${selected.size} selected people and all their reference photos from the database?\n\nThis action cannot be undone.")
+                    .setPositiveButton("Delete") { _, _ ->
+                        for (p in selected) {
+                            onPersonDeleted(p.personName)
+                        }
+                        personGroups.removeAll(selected)
+                        adapter.isDeleteMode = false
+                        binding.layoutDeleteSelectionBar.visibility = View.GONE
+                        clearSelections()
+                        adapter.submitList(personGroups.toList())
+                        updateCountHeader()
+                        Toast.makeText(context, "Deleted ${selected.size} people", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
         }
 
         updateCountHeader()
@@ -224,10 +356,11 @@ class IndexedFacesDialog(
     }
 
     private fun showConfirmMergeDialog() {
-        val selected = personGroups.filter { it.isSelected }
+        val selected = personGroups.filter { it.isSelected }.sortedBy { it.selectedAt }
         if (selected.size < 2) return
 
-        val defaultName = selected.first().personName
+        val targetGroup = selected.first()
+        val defaultName = targetGroup.personName
         val input = EditText(context).apply {
             setText(defaultName)
             selectAll()
@@ -238,9 +371,10 @@ class IndexedFacesDialog(
             addView(input)
         }
 
+        val otherNames = selected.drop(1).joinToString(", ") { it.personName }
         AlertDialog.Builder(context)
             .setTitle("Merge ${selected.size} People")
-            .setMessage("Combine all selected reference photos into one person. Enter person name:")
+            .setMessage("Photos from ($otherNames) will be merged into ${targetGroup.personName}. Confirm or edit target name:")
             .setView(container)
             .setPositiveButton("Merge") { _, _ ->
                 val targetName = input.text.toString().trim().ifBlank { defaultName }
@@ -271,5 +405,16 @@ class IndexedFacesDialog(
             }
             .setNegativeButton("Cancel", null)
             .show()
+    }
+
+    private fun updateDeleteBarState() {
+        val selectedCount = personGroups.count { it.isSelected }
+        val total = personGroups.size
+        binding.tvDeleteSelectionCount.text = "$selectedCount of $total selected"
+        binding.btnConfirmDeleteSelected.isEnabled = selectedCount > 0
+        binding.btnConfirmDeleteSelected.text = if (selectedCount > 0) "Delete ($selectedCount)" else "Delete"
+        binding.btnReverseSearchSelected.isEnabled = selectedCount > 0
+        binding.btnReverseSearchSelected.text = if (selectedCount > 0) "Web Search ($selectedCount)" else "Web Search"
+        binding.cbSelectAllDelete.isChecked = (selectedCount == total && total > 0)
     }
 }

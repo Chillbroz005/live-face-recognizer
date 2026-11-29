@@ -5,5 +5,6 @@ data class PersonGroup(
     var primaryPhotoUri: String,
     var photoCount: Int,
     val entities: MutableList<ReferenceFaceEntity>,
-    var isSelected: Boolean = false
+    var isSelected: Boolean = false,
+    var selectedAt: Long = 0L
 )

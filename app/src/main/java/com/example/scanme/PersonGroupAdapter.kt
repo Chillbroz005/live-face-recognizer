@@ -22,6 +22,15 @@ class PersonGroupAdapter(
             notifyDataSetChanged()
         }
 
+    var isDeleteMode: Boolean = false
+        set(value) {
+            field = value
+            notifyDataSetChanged()
+        }
+
+    val isSelectionActive: Boolean
+        get() = isMergeMode || isDeleteMode
+
     object DiffCallback : DiffUtil.ItemCallback<PersonGroup>() {
         override fun areItemsTheSame(oldItem: PersonGroup, newItem: PersonGroup): Boolean =
             oldItem.personName == newItem.personName
@@ -48,22 +57,33 @@ class PersonGroupAdapter(
                 .placeholder(R.drawable.badge_background)
                 .into(binding.ivPersonThumbnail)
 
-            if (isMergeMode) {
+            if (isSelectionActive) {
                 binding.cbSelectPerson.visibility = View.VISIBLE
+                binding.cbSelectPerson.setOnCheckedChangeListener(null)
                 binding.cbSelectPerson.isChecked = item.isSelected
                 binding.btnDeleteGroup.visibility = View.GONE
 
                 binding.cbSelectPerson.setOnCheckedChangeListener { _, isChecked ->
                     item.isSelected = isChecked
+                    item.selectedAt = if (isChecked) System.currentTimeMillis() else 0L
                     onSelectionChanged()
                 }
 
                 binding.root.setOnClickListener {
-                    item.isSelected = !item.isSelected
-                    binding.cbSelectPerson.isChecked = item.isSelected
+                    val newState = !item.isSelected
+                    item.isSelected = newState
+                    item.selectedAt = if (newState) System.currentTimeMillis() else 0L
+                    binding.cbSelectPerson.setOnCheckedChangeListener(null)
+                    binding.cbSelectPerson.isChecked = newState
+                    binding.cbSelectPerson.setOnCheckedChangeListener { _, isChecked ->
+                        item.isSelected = isChecked
+                        item.selectedAt = if (isChecked) System.currentTimeMillis() else 0L
+                        onSelectionChanged()
+                    }
                     onSelectionChanged()
                 }
             } else {
+                binding.cbSelectPerson.setOnCheckedChangeListener(null)
                 binding.cbSelectPerson.visibility = View.GONE
                 binding.btnDeleteGroup.visibility = View.VISIBLE
 
