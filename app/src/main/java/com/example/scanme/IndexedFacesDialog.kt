@@ -186,7 +186,7 @@ class IndexedFacesDialog(
                 }
             }
         }
-        (binding.btnMergeInDialog.parent as? ViewGroup)?.addView(btnToggleView, 2)
+        (binding.tvIndexedCount.parent as? ViewGroup)?.addView(btnToggleView)
         adapter.submitList(personGroups.toList())
 
         // Merge mode toggle

@@ -88,12 +88,16 @@ class WhatsAppAlertHelper(context: Context) {
                     conn.readTimeout = 8000
                     conn.requestMethod = "GET"
                     val code = conn.responseCode
+                    val body = try {
+                        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                        stream?.bufferedReader()?.readText()?.take(120)?.trim() ?: ""
+                    } catch (_: Exception) { "" }
                     conn.disconnect()
                     if (code in 200..299) {
                         anySuccess = true
-                        results.add("$cleanPhone: Sent (HTTP $code)")
+                        results.add("$cleanPhone: HTTP $code${if (body.isNotEmpty()) " - $body" else ""}")
                     } else {
-                        results.add("$cleanPhone: Failed (HTTP $code)")
+                        results.add("$cleanPhone: Failed (HTTP $code)${if (body.isNotEmpty()) " - $body" else ""}")
                     }
                 } catch (e: Exception) {
                     results.add("$phone: Error (${e.message})")
