@@ -20,6 +20,7 @@ class WhatsAppAlertHelper(context: Context) {
     companion object {
         private const val KEY_RECIPIENT_COUNT = "pref_wa_recipient_count"
         private const val KEY_RECIPIENT_PREFIX = "pref_wa_recipient_"
+        private const val KEY_RECIPIENT_KEY_PREFIX = "pref_wa_recipient_key_"
         private const val KEY_CALLMEBOT_APIKEY = "pref_callmebot_apikey"
         private const val KEY_WA_ENABLED = "pref_wa_alerts_enabled"
         private const val KEY_PERSON_ALERT_PREFIX = "pref_person_alert_"
@@ -50,6 +51,23 @@ class WhatsAppAlertHelper(context: Context) {
         prefs.edit().putString("$KEY_RECIPIENT_PREFIX$index", number.trim()).apply()
     }
 
+    fun getRecipientApiKey(index: Int): String =
+        prefs.getString("$KEY_RECIPIENT_KEY_PREFIX$index", "") ?: ""
+
+    fun setRecipientApiKey(index: Int, key: String) {
+        prefs.edit().putString("$KEY_RECIPIENT_KEY_PREFIX$index", key.trim()).apply()
+    }
+
+    fun getAllRecipientsWithKeys(): List<Pair<String, String>> {
+        val count = getRecipientCount()
+        val defaultKey = callMeBotApiKey
+        return (1..count).mapNotNull { idx ->
+            val phone = getRecipientNumber(idx)
+            if (phone.isBlank()) null
+            else phone to getRecipientApiKey(idx).ifBlank { defaultKey }
+        }
+    }
+
     fun getAllRecipients(): List<String> {
         val count = getRecipientCount()
         return (1..count)
@@ -65,17 +83,16 @@ class WhatsAppAlertHelper(context: Context) {
     }
 
     fun sendTestAlert(onResult: (Boolean, String) -> Unit) {
-        val recipients = getAllRecipients()
+        val recipients = getAllRecipientsWithKeys()
         if (recipients.isEmpty()) {
             onResult(false, "No recipient numbers configured.")
             return
         }
-        val apiKey = callMeBotApiKey
         val message = URLEncoder.encode("ScanMe Test Alert: CallMeBot is working!", "UTF-8")
         CoroutineScope(Dispatchers.IO).launch {
             val results = mutableListOf<String>()
             var anySuccess = false
-            for (phone in recipients) {
+            for ((phone, apiKey) in recipients) {
                 try {
                     val cleanPhone = phone.replace(" ", "").replace("-", "")
                     val urlStr = if (apiKey.isNotBlank()) {
@@ -111,7 +128,7 @@ class WhatsAppAlertHelper(context: Context) {
 
     fun sendPersonDetectedAlert(personName: String, confidencePercent: Int) {
         if (!isWhatsAppAlertsEnabled || !isPersonAlertEnabled(personName)) return
-        val recipients = getAllRecipients()
+        val recipients = getAllRecipientsWithKeys()
         if (recipients.isEmpty()) return
 
         val now = System.currentTimeMillis()
@@ -119,12 +136,11 @@ class WhatsAppAlertHelper(context: Context) {
         if (now - lastSent < ALERT_COOLDOWN_MS) return
         lastAlertSentMap[personName] = now
 
-        val apiKey = callMeBotApiKey
         val message = "ScanMe Alert: $personName detected ($confidencePercent% match)."
         val encodedMsg = URLEncoder.encode(message, "UTF-8")
 
         CoroutineScope(Dispatchers.IO).launch {
-            for (phone in recipients) {
+            for ((phone, apiKey) in recipients) {
                 try {
                     val cleanPhone = phone.replace(" ", "").replace("-", "")
                     val urlStr = if (apiKey.isNotBlank()) {
