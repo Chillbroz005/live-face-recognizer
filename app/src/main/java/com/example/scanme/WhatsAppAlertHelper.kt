@@ -127,7 +127,7 @@ class WhatsAppAlertHelper(context: Context) {
     }
 
     fun sendPersonDetectedAlert(personName: String, confidencePercent: Int) {
-        if (!isWhatsAppAlertsEnabled || !isPersonAlertEnabled(personName)) return
+        if (!isWhatsAppAlertsEnabled) return
         val recipients = getAllRecipientsWithKeys()
         if (recipients.isEmpty()) return
 

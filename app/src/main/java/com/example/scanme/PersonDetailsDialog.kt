@@ -47,18 +47,6 @@ class PersonDetailsDialog(
         binding.tvDetailsPersonName.text = personGroup.personName
         updatePhotoCountText()
 
-        val waHelper = WhatsAppAlertHelper(context)
-        val alertSwitch = android.widget.Switch(context).apply {
-            text = "WhatsApp Alerts"
-            setTextColor(Color.WHITE)
-            isChecked = waHelper.isPersonAlertEnabled(personGroup.personName)
-            setPadding(16, 8, 16, 8)
-            setOnCheckedChangeListener { _, isChecked ->
-                waHelper.setPersonAlertEnabled(personGroup.personName, isChecked)
-            }
-        }
-        (binding.tvDetailsPersonName.parent as? ViewGroup)?.addView(alertSwitch)
-
         binding.btnSocialSearch.setOnClickListener {
             val facesToSearch = if (adapter.selectedIds.isNotEmpty()) {
                 personGroup.entities.filter { adapter.selectedIds.contains(it.id) }
