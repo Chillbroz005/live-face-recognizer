@@ -27,8 +27,8 @@ class WhatsAppAlertHelper(context: Context) {
         private const val KEY_WA_ENABLED = "pref_wa_alerts_enabled"
         private const val KEY_PERSON_ALERT_PREFIX = "pref_person_alert_"
         private const val DEFAULT_PHONE = ""
-        private const val DEFAULT_API_KEY = "6656254"
-        private const val DEFAULT_GREEN_INSTANCE = "710722796355"
+        private const val DEFAULT_API_KEY = ""
+        private const val DEFAULT_GREEN_INSTANCE = ""
     }
 
     var isWhatsAppAlertsEnabled: Boolean
