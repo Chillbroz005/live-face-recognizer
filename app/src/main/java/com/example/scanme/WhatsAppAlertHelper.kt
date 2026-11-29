@@ -22,10 +22,13 @@ class WhatsAppAlertHelper(context: Context) {
         private const val KEY_RECIPIENT_PREFIX = "pref_wa_recipient_"
         private const val KEY_RECIPIENT_KEY_PREFIX = "pref_wa_recipient_key_"
         private const val KEY_CALLMEBOT_APIKEY = "pref_callmebot_apikey"
+        private const val KEY_GREEN_INSTANCE = "pref_green_api_instance"
+        private const val KEY_GREEN_TOKEN = "pref_green_api_token"
         private const val KEY_WA_ENABLED = "pref_wa_alerts_enabled"
         private const val KEY_PERSON_ALERT_PREFIX = "pref_person_alert_"
         private const val DEFAULT_PHONE = ""
         private const val DEFAULT_API_KEY = "6656254"
+        private const val DEFAULT_GREEN_INSTANCE = "710722796355"
     }
 
     var isWhatsAppAlertsEnabled: Boolean
@@ -35,6 +38,14 @@ class WhatsAppAlertHelper(context: Context) {
     var callMeBotApiKey: String
         get() = prefs.getString(KEY_CALLMEBOT_APIKEY, DEFAULT_API_KEY) ?: DEFAULT_API_KEY
         set(value) = prefs.edit().putString(KEY_CALLMEBOT_APIKEY, value.trim()).apply()
+
+    var greenApiInstance: String
+        get() = prefs.getString(KEY_GREEN_INSTANCE, DEFAULT_GREEN_INSTANCE) ?: DEFAULT_GREEN_INSTANCE
+        set(value) = prefs.edit().putString(KEY_GREEN_INSTANCE, value.trim()).apply()
+
+    var greenApiToken: String
+        get() = prefs.getString(KEY_GREEN_TOKEN, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_GREEN_TOKEN, value.trim()).apply()
 
     fun getRecipientCount(): Int = prefs.getInt(KEY_RECIPIENT_COUNT, 1).coerceIn(1, 10)
 
@@ -82,40 +93,65 @@ class WhatsAppAlertHelper(context: Context) {
         prefs.edit().putBoolean("$KEY_PERSON_ALERT_PREFIX$personName", enabled).apply()
     }
 
+    private fun sendSingleMessage(phone: String, apiKey: String, message: String): Pair<Boolean, String> {
+        val cleanPhone = phone.replace("+", "").replace(" ", "").replace("-", "")
+        val gInstance = greenApiInstance
+        val gToken = greenApiToken
+
+        return if (gInstance.isNotBlank() && gToken.isNotBlank()) {
+            val url = URL("https://api.green-api.com/waInstance$gInstance/sendMessage/$gToken")
+            val conn = url.openConnection() as HttpURLConnection
+            conn.connectTimeout = 8000
+            conn.readTimeout = 8000
+            conn.requestMethod = "POST"
+            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            conn.doOutput = true
+            val safeMsg = message.replace("\\", "\\\\").replace("\"", "\\\"")
+            val payload = """{"chatId":"${cleanPhone}@c.us","message":"$safeMsg"}"""
+            conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val body = try {
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                stream?.bufferedReader()?.readText()?.take(120)?.trim() ?: ""
+            } catch (_: Exception) { "" }
+            conn.disconnect()
+            (code in 200..299) to "+$cleanPhone (GreenAPI): HTTP $code${if (body.isNotEmpty()) " - $body" else ""}"
+        } else {
+            val encodedMsg = URLEncoder.encode(message, "UTF-8")
+            val urlStr = if (apiKey.isNotBlank()) {
+                "https://api.callmebot.com/whatsapp.php?phone=$cleanPhone&text=$encodedMsg&apikey=$apiKey"
+            } else {
+                "https://api.callmebot.com/whatsapp.php?phone=$cleanPhone&text=$encodedMsg"
+            }
+            val conn = URL(urlStr).openConnection() as HttpURLConnection
+            conn.connectTimeout = 8000
+            conn.readTimeout = 8000
+            conn.requestMethod = "GET"
+            val code = conn.responseCode
+            val body = try {
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                stream?.bufferedReader()?.readText()?.take(120)?.trim() ?: ""
+            } catch (_: Exception) { "" }
+            conn.disconnect()
+            (code in 200..299) to "+$cleanPhone (CallMeBot): HTTP $code${if (body.isNotEmpty()) " - $body" else ""}"
+        }
+    }
+
     fun sendTestAlert(onResult: (Boolean, String) -> Unit) {
         val recipients = getAllRecipientsWithKeys()
         if (recipients.isEmpty()) {
             onResult(false, "No recipient numbers configured.")
             return
         }
-        val message = URLEncoder.encode("ScanMe Test Alert: CallMeBot is working!", "UTF-8")
+        val message = "ScanMe Test Alert: WhatsApp alerts are working!"
         CoroutineScope(Dispatchers.IO).launch {
             val results = mutableListOf<String>()
             var anySuccess = false
             for ((phone, apiKey) in recipients) {
                 try {
-                    val cleanPhone = phone.replace(" ", "").replace("-", "")
-                    val urlStr = if (apiKey.isNotBlank()) {
-                        "https://api.callmebot.com/whatsapp.php?phone=$cleanPhone&text=$message&apikey=$apiKey"
-                    } else {
-                        "https://api.callmebot.com/whatsapp.php?phone=$cleanPhone&text=$message"
-                    }
-                    val conn = URL(urlStr).openConnection() as HttpURLConnection
-                    conn.connectTimeout = 8000
-                    conn.readTimeout = 8000
-                    conn.requestMethod = "GET"
-                    val code = conn.responseCode
-                    val body = try {
-                        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                        stream?.bufferedReader()?.readText()?.take(120)?.trim() ?: ""
-                    } catch (_: Exception) { "" }
-                    conn.disconnect()
-                    if (code in 200..299) {
-                        anySuccess = true
-                        results.add("$cleanPhone: HTTP $code${if (body.isNotEmpty()) " - $body" else ""}")
-                    } else {
-                        results.add("$cleanPhone: Failed (HTTP $code)${if (body.isNotEmpty()) " - $body" else ""}")
-                    }
+                    val (ok, info) = sendSingleMessage(phone, apiKey, message)
+                    if (ok) anySuccess = true
+                    results.add(info)
                 } catch (e: Exception) {
                     results.add("$phone: Error (${e.message})")
                 }
@@ -137,23 +173,10 @@ class WhatsAppAlertHelper(context: Context) {
         lastAlertSentMap[personName] = now
 
         val message = "ScanMe Alert: $personName detected ($confidencePercent% match)."
-        val encodedMsg = URLEncoder.encode(message, "UTF-8")
-
         CoroutineScope(Dispatchers.IO).launch {
             for ((phone, apiKey) in recipients) {
                 try {
-                    val cleanPhone = phone.replace(" ", "").replace("-", "")
-                    val urlStr = if (apiKey.isNotBlank()) {
-                        "https://api.callmebot.com/whatsapp.php?phone=$cleanPhone&text=$encodedMsg&apikey=$apiKey"
-                    } else {
-                        "https://api.callmebot.com/whatsapp.php?phone=$cleanPhone&text=$encodedMsg"
-                    }
-                    val conn = URL(urlStr).openConnection() as HttpURLConnection
-                    conn.connectTimeout = 8000
-                    conn.readTimeout = 8000
-                    conn.requestMethod = "GET"
-                    conn.responseCode
-                    conn.disconnect()
+                    sendSingleMessage(phone, apiKey, message)
                 } catch (_: Exception) {
                 }
             }
