@@ -29,6 +29,17 @@
             android:text="Camera options" />
     </FrameLayout>
 
+    <TextView
+        android:id="@+id/tvMonitorCountdown"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="36dp"
+        android:gravity="center"
+        android:paddingHorizontal="12dp"
+        android:textColor="@color/text_primary"
+        android:background="@color/surface"
+        android:visibility="gone" />
+
     <androidx.core.widget.NestedScrollView
         android:id="@+id/pageScroll"
         android:layout_width="match_parent"
@@ -785,6 +796,15 @@
                     android:gravity="start|center_vertical"
                     android:minHeight="48dp"
                     android:text="Check for updates" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnAbout"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="start|center_vertical"
+                    android:minHeight="48dp"
+                    android:text="@string/about_title" />
             </LinearLayout>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>

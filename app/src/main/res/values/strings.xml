@@ -17,4 +17,11 @@
         <item quantity="one">%d detection</item>
         <item quantity="other">%d detections</item>
     </plurals>
+    <string name="about_title">About</string>
+    <string name="about_version">Version %1$s (build %2$d)</string>
+    <string name="about_copyright">© 2026 Chillbroz005</string>
+    <string name="monitor_remaining">Match monitor · %1$d:%2$02d remaining</string>
+    <string name="monitor_started">Match monitoring started for 5 minutes</string>
+    <string name="monitor_stopped">Match monitoring stopped</string>
+    <string name="monitor_share">Share report</string>
 </resources>

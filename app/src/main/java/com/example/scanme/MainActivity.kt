@@ -23,6 +23,8 @@ import android.util.Log
 import android.view.View
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -353,6 +355,9 @@ class MainActivity : AppCompatActivity() {
         binding.btnBackupRestore.setOnClickListener { showBackupRestoreDialog() }
         binding.btnDeleteIndexed.setOnClickListener { confirmDeleteAllReferenceFaces() }
         binding.btnCheckUpdates.setOnClickListener { checkForAppUpdates(isManual = true) }
+        binding.btnAbout.setOnClickListener { showAbout() }
+        binding.tvMonitorCountdown.setOnClickListener { showAbout() }
+        refreshMonitorCountdown()
         binding.btnOpenRegistered.setOnClickListener { showRegisteredFaces() }
         binding.btnLibraryAddPerson.setOnClickListener {
             addPersonTargetName = null
@@ -481,6 +486,95 @@ class MainActivity : AppCompatActivity() {
                 show()
             }
         }
+    }
+
+    private var monitorCountdownJob: Job? = null
+    private var updateAboutReport: (() -> Unit)? = null
+
+    private fun refreshMonitorCountdown() {
+        fun render(): Boolean {
+            val remaining = MatchMonitor.secondsRemaining()
+            binding.tvMonitorCountdown.visibility = if (remaining > 0) View.VISIBLE else View.GONE
+            binding.tvMonitorCountdown.text = getString(
+                R.string.monitor_remaining, remaining / 60, remaining % 60
+            )
+            updateAboutReport?.invoke()
+            return remaining > 0
+        }
+
+        if (!render() || monitorCountdownJob?.isActive == true) return
+        monitorCountdownJob = lifecycleScope.launch {
+            do {
+                delay(1000)
+            } while (render())
+        }
+    }
+
+    private fun showAbout() {
+        val density = resources.displayMetrics.density
+        val content = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding((24 * density).toInt(), 0, (24 * density).toInt(), 0)
+        }
+        val version = com.google.android.material.button.MaterialButton(this).apply {
+            text = getString(R.string.about_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
+            isAllCaps = false
+        }
+        val copyright = TextView(this).apply { setText(R.string.about_copyright) }
+        val report = TextView(this).apply {
+            setPadding(0, (12 * density).toInt(), 0, 0)
+            setTextIsSelectable(true)
+        }
+        content.addView(version)
+        content.addView(copyright)
+        content.addView(report)
+        val scroll = ScrollView(this).apply { addView(content) }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.about_title)
+            .setView(scroll)
+            .setNeutralButton(R.string.monitor_share) { _, _ ->
+                val summary = MatchMonitor.lastReport(this) ?: return@setNeutralButton
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, summary)
+                }
+                startActivity(Intent.createChooser(send, getString(R.string.monitor_share)))
+            }
+            .setPositiveButton(android.R.string.ok, null)
+            .create()
+
+        var taps = 0
+        var lastTap = 0L
+        version.setOnClickListener {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastTap > 2000) taps = 0
+            lastTap = now
+            if (++taps == 7) {
+                taps = 0
+                val wasActive = MatchMonitor.secondsRemaining() > 0
+                if (wasActive) MatchMonitor.stop() else MatchMonitor.start(this)
+                Toast.makeText(
+                    this, if (wasActive) R.string.monitor_stopped else R.string.monitor_started,
+                    Toast.LENGTH_SHORT
+                ).show()
+                refreshMonitorCountdown()
+            }
+        }
+        dialog.setOnDismissListener { updateAboutReport = null }
+        dialog.show()
+        updateAboutReport = {
+            val remaining = MatchMonitor.secondsRemaining()
+            val summary = MatchMonitor.lastReport(this)
+            report.text = if (remaining > 0) {
+                getString(R.string.monitor_remaining, remaining / 60, remaining % 60)
+            } else {
+                summary.orEmpty()
+            }
+            report.visibility = if (report.text.isEmpty()) View.GONE else View.VISIBLE
+            dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).visibility =
+                if (remaining == 0 && summary != null) View.VISIBLE else View.GONE
+        }
+        refreshMonitorCountdown()
     }
 
     private fun showPage(id: Int): Boolean {
@@ -1197,7 +1291,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun compareEmbedding(queryEmbedding: FloatArray): Triple<String?, Float, ReferenceFaceEntity?> {
+    private fun compareEmbedding(
+        queryEmbedding: FloatArray,
+        monitor: MatchMonitor.Frame?
+    ): Triple<String?, Float, ReferenceFaceEntity?> {
+        val started = if (monitor != null) System.nanoTime() else 0L
+        var runnerUp = Float.NEGATIVE_INFINITY
         var bestName: String? = null
         var bestScore = 0f
         var bestEntity: ReferenceFaceEntity? = null
@@ -1206,9 +1305,14 @@ class MainActivity : AppCompatActivity() {
         for ((name, centroid) in personCentroids) {
             val sim = embeddingHelper.calculateCosineSimilarity(queryEmbedding, centroid)
             if (sim > bestScore) {
+                if (monitor != null && bestName != name && bestName != null) {
+                    runnerUp = maxOf(runnerUp, bestScore)
+                }
                 bestScore = sim
                 bestName = name
                 bestEntity = personPrimaryEntity[name]
+            } else if (monitor != null && bestName != name) {
+                runnerUp = maxOf(runnerUp, sim)
             }
         }
 
@@ -1216,13 +1320,29 @@ class MainActivity : AppCompatActivity() {
         for ((refEntity, refVec) in parsedEmbeddings) {
             val sim = embeddingHelper.calculateCosineSimilarity(queryEmbedding, refVec)
             if (sim > bestScore) {
+                if (monitor != null && bestName != refEntity.personName && bestName != null) {
+                    runnerUp = maxOf(runnerUp, bestScore)
+                }
                 bestScore = sim
                 bestName = refEntity.personName
                 bestEntity = refEntity
+            } else if (monitor != null && bestName != refEntity.personName) {
+                runnerUp = maxOf(runnerUp, sim)
             }
         }
 
+        monitor?.comparison(started, bestScore, runnerUp, bestName != null)
         return Triple(bestName, bestScore, bestEntity)
+    }
+
+    private fun extractLiveEmbedding(bitmap: Bitmap, monitor: MatchMonitor.Frame?): FloatArray {
+        if (monitor == null) return embeddingHelper.extractEmbedding(bitmap)
+        val started = System.nanoTime()
+        return try {
+            embeddingHelper.extractEmbedding(bitmap)
+        } finally {
+            monitor.embedding(started)
+        }
     }
 
     private fun calculateIOU(rect1: RectF, rect2: RectF): Float {
@@ -1312,9 +1432,14 @@ class MainActivity : AppCompatActivity() {
         val rotation = imageProxy.imageInfo.rotationDegrees
         val inputImage = InputImage.fromMediaImage(mediaImage, rotation)
 
+        val monitor = MatchMonitor.beginFrame(imageProxy.imageInfo.timestamp)
+        var generation = 0
+        var completed = false
         try {
+            val detectionStarted = if (monitor != null) System.nanoTime() else 0L
             val task = liveDetector.process(inputImage)
             val faces = Tasks.await(task)
+            monitor?.detection(detectionStarted, faces.size)
 
             val boxes = mutableListOf<FaceBox>()
             val now = System.currentTimeMillis()
@@ -1352,7 +1477,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             val matchTime = android.os.SystemClock.elapsedRealtime()
-            val generation = faceMatchGeneration.get()
+            generation = faceMatchGeneration.get()
             if (generation != recentMatchGeneration) {
                 recentMatchGeneration = generation
                 recentFaceMatches = emptyMap()
@@ -1411,8 +1536,8 @@ class MainActivity : AppCompatActivity() {
                     val alignedCrop = ReferenceFolderIndexer.alignFaceCanonical(uprightFrame, face)
                     if (alignedCrop != null) {
                         try {
-                            val alignedEmbedding = embeddingHelper.extractEmbedding(alignedCrop)
-                            val (cName, cScore, cEntity) = compareEmbedding(alignedEmbedding)
+                            val alignedEmbedding = extractLiveEmbedding(alignedCrop, monitor)
+                            val (cName, cScore, cEntity) = compareEmbedding(alignedEmbedding, monitor)
                             if (cScore > matchedScore) {
                                 matchedScore = cScore
                                 matchedName = cName
@@ -1430,8 +1555,8 @@ class MainActivity : AppCompatActivity() {
                         val faceCrop = ReferenceFolderIndexer.cropSquareFace(uprightFrame, box, 0f)
                         if (faceCrop != null) {
                             try {
-                                val naturalEmbedding = embeddingHelper.extractEmbedding(faceCrop)
-                                val (cName, cScore, cEntity) = compareEmbedding(naturalEmbedding)
+                                val naturalEmbedding = extractLiveEmbedding(faceCrop, monitor)
+                                val (cName, cScore, cEntity) = compareEmbedding(naturalEmbedding, monitor)
                                 if (cScore > matchedScore) {
                                     matchedScore = cScore
                                     matchedName = cName
@@ -1444,9 +1569,9 @@ class MainActivity : AppCompatActivity() {
                                     val flippedCrop = Bitmap.createBitmap(
                                         faceCrop, 0, 0, faceCrop.width, faceCrop.height, flipMatrix, true
                                     )
-                                    val flippedEmbedding = embeddingHelper.extractEmbedding(flippedCrop)
+                                    val flippedEmbedding = extractLiveEmbedding(flippedCrop, monitor)
                                     flippedCrop.recycle()
-                                    val (fName, fScore, fEntity) = compareEmbedding(flippedEmbedding)
+                                    val (fName, fScore, fEntity) = compareEmbedding(flippedEmbedding, monitor)
                                     if (fScore > matchedScore) {
                                         matchedScore = fScore
                                         matchedName = fName
@@ -1462,9 +1587,9 @@ class MainActivity : AppCompatActivity() {
                                         val rotCrop = Bitmap.createBitmap(
                                             faceCrop, 0, 0, faceCrop.width, faceCrop.height, rotMatrix, true
                                         )
-                                        val rotEmbedding = embeddingHelper.extractEmbedding(rotCrop)
+                                        val rotEmbedding = extractLiveEmbedding(rotCrop, monitor)
                                         rotCrop.recycle()
-                                        val (rName, rScore, rEntity) = compareEmbedding(rotEmbedding)
+                                        val (rName, rScore, rEntity) = compareEmbedding(rotEmbedding, monitor)
                                         if (rScore > matchedScore) {
                                             matchedScore = rScore
                                             matchedName = rName
@@ -1483,6 +1608,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 val isDirectMatch = (matchedName != null && matchedEntity != null && matchedScore >= matchThreshold)
+                monitor?.track(trackId, reusedMatch != null, isDirectMatch)
                 if (isDirectMatch) {
                     if (trackId != null) {
                         nextMatches[trackId] = RecentFaceMatch(
@@ -1559,6 +1685,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             recentFaceMatches = nextMatches
+            completed = true
             uprightFrame?.recycle()
 
             runOnUiThread {
@@ -1575,6 +1702,7 @@ class MainActivity : AppCompatActivity() {
             }
         } finally {
             imageProxy.close()
+            monitor?.finish(generation, completed)
         }
     }
 
