@@ -124,41 +124,55 @@
         android:background="@color/surface"
         android:elevation="8dp"
         android:gravity="center_vertical"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:padding="10dp"
         android:visibility="gone">
 
-        <com.google.android.material.checkbox.MaterialCheckBox
-            android:id="@+id/cbSelectAllPersonPhotos"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Select All"
-            android:textColor="@color/text_primary"
-            android:textSize="12sp"
-            app:buttonTint="@color/accent_cyan" />
+            android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/tvPersonSelectionCount"
-            android:layout_width="0dp"
+            <com.google.android.material.checkbox.MaterialCheckBox
+                android:id="@+id/cbSelectAllPersonPhotos"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Select All"
+                android:textColor="@color/text_primary"
+                android:textSize="12sp"
+                app:buttonTint="@color/accent_cyan" />
+
+            <TextView
+                android:id="@+id/tvPersonSelectionCount"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:textColor="@color/text_secondary"
+                android:textSize="12sp"
+                android:text="0 selected" />
+
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="6dp"
-            android:layout_weight="1"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp"
-            android:text="0 selected" />
+            android:orientation="horizontal"
+            android:gravity="end">
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDeleteSelectedPhotos"
+                style="@style/Widget.Material3.Button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:backgroundTint="#EF4444"
+                android:text="Delete"
+                android:textSize="11sp"
+                app:cornerRadius="8dp"
+                app:icon="@drawable/ic_delete"
+                app:iconSize="14dp" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnDeleteSelectedPhotos"
-            style="@style/Widget.Material3.Button"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:backgroundTint="#EF4444"
-            android:text="Delete"
-            android:textSize="11sp"
-            app:cornerRadius="8dp"
-            app:icon="@drawable/ic_delete"
-            app:iconSize="14dp" />
+        </LinearLayout>
 
     </LinearLayout>
 

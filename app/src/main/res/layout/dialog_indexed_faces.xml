@@ -236,50 +236,65 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@color/surface"
-            android:orientation="horizontal"
+            android:orientation="vertical"
             android:padding="12dp"
             android:gravity="center_vertical"
             android:elevation="8dp"
             android:visibility="gone">
 
-            <com.google.android.material.checkbox.MaterialCheckBox
-                android:id="@+id/cbSelectAllDelete"
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Select All"
-                android:textColor="@color/text_primary"
-                android:textSize="13sp"
-                app:buttonTint="@color/accent_cyan" />
+                android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/tvDeleteSelectionCount"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginStart="8dp"
-                android:textColor="@color/text_secondary"
-                android:textSize="13sp"
-                android:text="0 selected" />
+                <com.google.android.material.checkbox.MaterialCheckBox
+                    android:id="@+id/cbSelectAllDelete"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Select All"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp"
+                    app:buttonTint="@color/accent_cyan" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnCancelDeleteSelection"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Cancel"
-                android:textColor="@color/text_secondary" />
+                <TextView
+                    android:id="@+id/tvDeleteSelectionCount"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp"
+                    android:text="0 selected" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnConfirmDeleteSelected"
-                style="@style/Widget.Material3.Button"
-                android:layout_width="wrap_content"
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="Delete"
-                android:backgroundTint="#EF4444"
-                app:icon="@drawable/ic_delete"
-                android:enabled="false"
-                app:cornerRadius="8dp" />
+                android:orientation="horizontal"
+                android:gravity="end">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCancelDeleteSelection"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Cancel"
+                    android:textColor="@color/text_secondary" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnConfirmDeleteSelected"
+                    style="@style/Widget.Material3.Button"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Delete"
+                    android:backgroundTint="#EF4444"
+                    app:icon="@drawable/ic_delete"
+                    android:enabled="false"
+                    app:cornerRadius="8dp" />
+
+            </LinearLayout>
 
         </LinearLayout>
 

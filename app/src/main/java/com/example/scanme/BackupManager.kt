@@ -10,7 +10,11 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
+import androidx.room.withTransaction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -25,6 +29,7 @@ import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -270,6 +275,9 @@ class BackupManager(private val context: Context) {
         db: FaceDatabase
     ): RestoreResult = withContext(Dispatchers.IO) {
         var zipInput: ZipInputStream? = null
+        var restoreDir: File? = null
+        var committed = false
+        val usedThumbnailUris = mutableSetOf<String>()
         try {
             val rawStream = context.contentResolver.openInputStream(zipUri)
                 ?: return@withContext RestoreResult(success = false, errorMessage = "Cannot open selected backup file.")
@@ -277,9 +285,10 @@ class BackupManager(private val context: Context) {
             zipInput = ZipInputStream(BufferedInputStream(rawStream))
 
             val extractedThumbnails = mutableMapOf<String, String>() // relativeName -> localFilePath
-            val thumbsDir = File(context.filesDir, "face_thumbnails").apply {
-                if (!exists()) mkdirs()
+            val thumbsDir = File(context.filesDir, "face_thumbnails/restore_${UUID.randomUUID()}").apply {
+                check(mkdirs()) { "Cannot create restore thumbnail directory." }
             }
+            restoreDir = thumbsDir
 
             var manifestString: String? = null
 
@@ -297,8 +306,13 @@ class BackupManager(private val context: Context) {
                     zipInput.closeEntry()
                 } else if (name.startsWith("thumbnails/") && !entry!!.isDirectory) {
                     val fileName = name.substringAfter("thumbnails/")
-                    val uniqueFileName = "restored_${System.currentTimeMillis()}_$fileName"
-                    val outFile = File(thumbsDir, uniqueFileName)
+                    if (fileName.isBlank() || fileName == "." || fileName == ".." ||
+                        fileName != File(fileName).name
+                    ) {
+                        zipInput.closeEntry()
+                        continue
+                    }
+                    val outFile = File(thumbsDir, fileName)
                     FileOutputStream(outFile).use { fos ->
                         val buffer = ByteArray(8192)
                         var count: Int
@@ -324,66 +338,88 @@ class BackupManager(private val context: Context) {
             val facesArray = manifest.optJSONArray("faces") ?: JSONArray()
             val detectionsArray = manifest.optJSONArray("detections") ?: JSONArray()
 
-            val facesToInsert = mutableListOf<ReferenceFaceEntity>()
-            for (i in 0 until facesArray.length()) {
-                val faceObj = facesArray.getJSONObject(i)
-                val personName = faceObj.getString("personName")
-                val embeddingCsv = faceObj.getString("embeddingCsv")
-                val folderUriString = faceObj.optString("folderUriString", "enrolled")
-                val originalPhotoUriString = faceObj.optString("originalPhotoUriString", "")
-                val thumbFileName = faceObj.optString("thumbnailFileName", "")
-                val createdAt = faceObj.optLong("createdAt", System.currentTimeMillis())
+            coroutineContext.ensureActive()
+            withContext(NonCancellable) {
+                val result = db.withTransaction {
+                    val dao = db.faceDao()
+                    val existing = dao.getAllReferenceFaces()
+                    val facesByPerson = existing.associateBy { it.personName }.toMutableMap()
+                    val duplicates = ReferenceFaceDuplicates()
+                    val sourceEmbeddings = existing.mapNotNull { face ->
+                        face.originalPhotoUriString.takeIf { it.isNotBlank() }?.let { it to face.embeddingCsv }
+                    }.toMutableSet()
+                    val enrollmentKeys = existing.map { it.createdAt to it.embeddingCsv }.toMutableSet()
+                    existing.forEach { face ->
+                        ReferenceFaceDuplicates.parse(face.embeddingCsv)?.let {
+                            duplicates.addIfDistinct(face.personName, it)
+                        }
+                    }
 
-                val localUri = extractedThumbnails[thumbFileName] ?: ""
+                    val facesToInsert = mutableListOf<ReferenceFaceEntity>()
+                    for (i in 0 until facesArray.length()) {
+                        val face = facesArray.getJSONObject(i)
+                        val personName = face.getString("personName")
+                        val csv = face.getString("embeddingCsv")
+                        val originalUri = face.optString("originalPhotoUriString")
+                        val createdAt = face.optLong("createdAt", 0L)
+                        val sourceKey = originalUri to csv
+                        val enrollmentKey = createdAt to csv
+                        if ((originalUri.isNotBlank() && sourceKey in sourceEmbeddings) ||
+                            (createdAt > 0 && enrollmentKey in enrollmentKeys)
+                        ) continue
 
-                facesToInsert.add(
-                    ReferenceFaceEntity(
-                        personName = personName,
-                        photoUriString = localUri,
-                        folderUriString = folderUriString,
-                        embeddingCsv = embeddingCsv,
-                        originalPhotoUriString = originalPhotoUriString,
-                        createdAt = createdAt
+                        val embedding = ReferenceFaceDuplicates.parse(csv)
+                        if (embedding != null && !duplicates.addIfDistinct(personName, embedding)) continue
+                        val thumbnail = extractedThumbnails[face.optString("thumbnailFileName")] ?: ""
+                        val restored = ReferenceFaceEntity(
+                            personName = personName,
+                            photoUriString = thumbnail,
+                            folderUriString = face.optString("folderUriString", "enrolled"),
+                            embeddingCsv = csv,
+                            originalPhotoUriString = originalUri,
+                            createdAt = createdAt.takeIf { it > 0 } ?: System.currentTimeMillis()
+                        )
+                        facesToInsert.add(restored)
+                        if (thumbnail.isNotBlank()) usedThumbnailUris.add(thumbnail)
+                        if (originalUri.isNotBlank()) sourceEmbeddings.add(sourceKey)
+                        if (createdAt > 0) enrollmentKeys.add(enrollmentKey)
+                        facesByPerson.putIfAbsent(personName, restored)
+                    }
+                    if (facesToInsert.isNotEmpty()) dao.insertReferenceFaces(facesToInsert)
+
+                    val detectionKeys = dao.getAllDetectionRecords().map {
+                        Triple(it.personName, it.timestamp, it.confidence)
+                    }.toMutableSet()
+                    val detectionsToInsert = mutableListOf<DetectionRecordEntity>()
+                    for (i in 0 until detectionsArray.length()) {
+                        val detection = detectionsArray.getJSONObject(i)
+                        val personName = detection.getString("personName")
+                        val timestamp = detection.getLong("timestamp")
+                        val confidence = detection.getDouble("confidence").toFloat()
+                        if (!detectionKeys.add(Triple(personName, timestamp, confidence))) continue
+                        detectionsToInsert.add(
+                            DetectionRecordEntity(
+                                personName = personName,
+                                photoUriString = facesByPerson[personName]?.photoUriString.orEmpty(),
+                                confidence = confidence,
+                                timestamp = timestamp
+                            )
+                        )
+                    }
+                    if (detectionsToInsert.isNotEmpty()) dao.insertDetectionRecords(detectionsToInsert)
+
+                    RestoreResult(
+                        success = true,
+                        peopleCount = facesToInsert.map { it.personName }.distinct().size,
+                        photosCount = facesToInsert.size,
+                        detectionsCount = detectionsToInsert.size
                     )
-                )
+                }
+                committed = true
+                result
             }
-
-            if (facesToInsert.isNotEmpty()) {
-                db.faceDao().insertReferenceFaces(facesToInsert)
-            }
-
-            val detectionsToInsert = mutableListOf<DetectionRecordEntity>()
-            for (i in 0 until detectionsArray.length()) {
-                val detObj = detectionsArray.getJSONObject(i)
-                val personName = detObj.getString("personName")
-                val confidence = detObj.getDouble("confidence").toFloat()
-                val timestamp = detObj.getLong("timestamp")
-
-                val matchedFace = facesToInsert.firstOrNull { it.personName == personName }
-                val photoUri = matchedFace?.photoUriString ?: ""
-
-                detectionsToInsert.add(
-                    DetectionRecordEntity(
-                        personName = personName,
-                        photoUriString = photoUri,
-                        confidence = confidence,
-                        timestamp = timestamp
-                    )
-                )
-            }
-
-            if (detectionsToInsert.isNotEmpty()) {
-                db.faceDao().insertDetectionRecords(detectionsToInsert)
-            }
-
-            val distinctPeople = facesToInsert.map { it.personName }.distinct().size
-
-            RestoreResult(
-                success = true,
-                peopleCount = distinctPeople,
-                photosCount = facesToInsert.size,
-                detectionsCount = detectionsToInsert.size
-            )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             Log.e(TAG, "Restore from backup failed", e)
             RestoreResult(
@@ -392,6 +428,10 @@ class BackupManager(private val context: Context) {
             )
         } finally {
             try { zipInput?.close() } catch (_: Exception) {}
+            restoreDir?.listFiles()?.forEach { file ->
+                if (!committed || Uri.fromFile(file).toString() !in usedThumbnailUris) file.delete()
+            }
+            restoreDir?.delete()
         }
     }
 }

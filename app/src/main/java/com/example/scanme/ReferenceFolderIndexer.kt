@@ -251,9 +251,9 @@ class ReferenceFolderIndexer(private val context: Context) {
             val faceCrops = extractFaceCropsFromUri(file.uri)
             for (crop in faceCrops) {
                 try {
-                    val thumbUri = saveCroppedFaceThumbnail(crop.thumbnailBitmap)
                     val embedding = embeddingHelper.extractEmbedding(crop.alignedEmbeddingBitmap)
                     val csv = embedding.joinToString(",")
+                    val thumbUri = saveCroppedFaceThumbnail(crop.thumbnailBitmap)
 
                     rawFaces.add(
                         RawDetectedFace(
@@ -427,12 +427,17 @@ class ReferenceFolderIndexer(private val context: Context) {
         val sortedClusters = finalGroups.values.sortedByDescending { it.size }
         var personNumber = 1
         var totalInserted = 0
+        val duplicates = ReferenceFaceDuplicates()
 
         for (cluster in sortedClusters) {
             val namedMember = cluster.firstOrNull { it.meaningfulName != null }
             val personName = namedMember?.meaningfulName ?: "Person ${personNumber++}"
 
             for (item in cluster) {
+                if (!duplicates.addIfDistinct(personName, item.embedding)) {
+                    Uri.parse(item.faceThumbnailUri).path?.let { File(it).delete() }
+                    continue
+                }
                 val entity = ReferenceFaceEntity(
                     personName = personName,
                     photoUriString = item.faceThumbnailUri,

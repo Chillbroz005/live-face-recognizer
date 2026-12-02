@@ -11,12 +11,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * ForegroundService that runs folder indexing in the background.
@@ -31,6 +33,7 @@ class FolderIndexingService : Service() {
         const val ACTION_DONE     = "com.example.scanme.ACTION_INDEX_DONE"
         const val ACTION_CANCEL   = "com.example.scanme.ACTION_INDEX_CANCEL"
 
+        const val EXTRA_FAILED = "indexing_failed"
         const val EXTRA_FOLDER_URI     = "folder_uri"
         const val EXTRA_INDEXED_COUNT  = "indexed_count"
         const val EXTRA_PEOPLE_COUNT   = "people_count"
@@ -59,9 +62,13 @@ class FolderIndexingService : Service() {
         }
     }
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var notificationManager: NotificationManager
     private var indexingJob: Job? = null
+    private var pendingRequest: IndexRequest? = null
+    private var latestStartId = 0
+
+    private data class IndexRequest(val folderUri: Uri)
 
     override fun onCreate() {
         super.onCreate()
@@ -75,84 +82,99 @@ class FolderIndexingService : Service() {
                 val uriStr = intent.getStringExtra(EXTRA_FOLDER_URI) ?: run {
                     stopSelf(); return START_NOT_STICKY
                 }
+                latestStartId = startId
+                val request = IndexRequest(Uri.parse(uriStr))
                 if (indexingJob?.isActive == true) {
-                    android.util.Log.w("IndexingService", "Indexing already active, ignoring duplicate start command")
+                    pendingRequest = request
                     return START_NOT_STICKY
                 }
-                val folderUri = Uri.parse(uriStr)
                 val notif = buildNotification("Preparing to index...", 0, 0)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
                 } else {
                     startForeground(NOTIF_ID, notif)
                 }
-                runIndexing(folderUri)
+                runIndexing(request)
             }
-            ACTION_CANCEL -> {
-                isRunning = false
-                indexingJob?.cancel()
-                indexingJob = null
-                serviceScope.cancel()
-                stopSelf()
-            }
+            ACTION_CANCEL -> stopSelf()
         }
         return START_NOT_STICKY
     }
 
-    private fun runIndexing(folderUri: Uri) {
+    private fun runIndexing(initialRequest: IndexRequest) {
         isRunning = true
         indexingJob = serviceScope.launch {
-            try {
-                val indexer = ReferenceFolderIndexer(applicationContext)
-                var lastTotal = 0
-
-                val count = indexer.indexFolder(folderUri) { progress ->
-                    lastTotal = progress.total
-                    lastProgressCurrent = progress.current
-                    lastProgressTotal = progress.total
-                    lastProgressFileName = progress.name
-
-                    updateNotification(
-                        "Indexing ${progress.current}/${progress.total}",
-                        progress.current,
-                        progress.total
-                    )
-
-                    // Broadcast live progress to MainActivity for in-app real-time count
-                    val progIntent = Intent(ACTION_PROGRESS).apply {
-                        putExtra(EXTRA_CURRENT, progress.current)
-                        putExtra(EXTRA_TOTAL, progress.total)
-                        putExtra(EXTRA_FILENAME, progress.name)
+            var request: IndexRequest? = initialRequest
+            while (request != null) {
+                val current = request
+                lastProgressCurrent = 0
+                lastProgressTotal = 0
+                lastProgressFileName = ""
+                val result = index(current)
+                request = pendingRequest
+                pendingRequest = null
+                if (request == null) {
+                    isRunning = false
+                    if (result.failed) showErrorNotification()
+                    else showDoneNotification(result.people, result.count)
+                    sendBroadcast(Intent(ACTION_DONE).apply {
+                        putExtra(EXTRA_FOLDER_URI, current.folderUri.toString())
+                        putExtra(EXTRA_INDEXED_COUNT, result.count)
+                        putExtra(EXTRA_PEOPLE_COUNT, result.people)
+                        putExtra(EXTRA_FAILED, result.failed)
                         setPackage(packageName)
-                    }
-                    sendBroadcast(progIntent)
+                    })
                 }
+            }
+            indexingJob = null
+            stopSelfResult(latestStartId)
+        }
+    }
 
-                // Load result and compute people count
-                val db = FaceDatabase.getInstance(applicationContext)
-                val faces = db.faceDao().getReferenceFacesForFolder(folderUri.toString())
-                val people = faces.map { it.personName }.distinct().size
+    private data class IndexResult(val count: Int, val people: Int, val failed: Boolean = false)
 
-                // Show completion notification
-                showDoneNotification(people, count)
+    private suspend fun index(request: IndexRequest): IndexResult {
+        val folderUri = request.folderUri
+        val indexer = try {
+            withContext(Dispatchers.IO) { ReferenceFolderIndexer(applicationContext) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.e("IndexingService", "Couldn't open the indexer", e)
+            return IndexResult(0, 0, failed = true)
+        }
+        return try {
+            val count = indexer.indexFolder(folderUri) { progress ->
+                lastProgressCurrent = progress.current
+                lastProgressTotal = progress.total
+                lastProgressFileName = progress.name
 
-                // Broadcast back to MainActivity so it can refresh UI
-                val doneIntent = Intent(ACTION_DONE).apply {
-                    putExtra(EXTRA_FOLDER_URI, folderUri.toString())
-                    putExtra(EXTRA_INDEXED_COUNT, count)
-                    putExtra(EXTRA_PEOPLE_COUNT, people)
+                updateNotification(
+                    "Indexing ${progress.current}/${progress.total}",
+                    progress.current,
+                    progress.total
+                )
+
+                // Broadcast live progress to MainActivity for in-app real-time count
+                val progIntent = Intent(ACTION_PROGRESS).apply {
+                    putExtra(EXTRA_CURRENT, progress.current)
+                    putExtra(EXTRA_TOTAL, progress.total)
+                    putExtra(EXTRA_FILENAME, progress.name)
                     setPackage(packageName)
                 }
-                sendBroadcast(doneIntent)
-
-            } catch (e: Exception) {
-                android.util.Log.e("IndexingService", "Indexing failed", e)
-                showErrorNotification()
-            } finally {
-                isRunning = false
-                indexingJob = null
-                stopSelf()
+                sendBroadcast(progIntent)
             }
+
+            val db = FaceDatabase.getInstance(applicationContext)
+            val faces = db.faceDao().getReferenceFacesForFolder(folderUri.toString())
+            IndexResult(count, faces.map { it.personName }.distinct().size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.e("IndexingService", "Indexing failed", e)
+            IndexResult(0, 0, failed = true)
+        } finally {
+            indexer.closeEnrollmentResources()
         }
     }
 
@@ -220,7 +242,8 @@ class FolderIndexingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        super.onDestroy()
         serviceScope.cancel()
+        isRunning = false
+        super.onDestroy()
     }
 }

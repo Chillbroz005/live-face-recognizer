@@ -128,7 +128,6 @@ class MainActivity : AppCompatActivity() {
                     binding.pbIndexing.max = total
                     binding.pbIndexing.progress = current
                     binding.tvFolderStats.text = "Indexing $current/$total: $fileName"
-                    binding.btnReindex.isEnabled = false
                     binding.btnChangeFolder.isEnabled = false
                     binding.btnViewFaces.isEnabled = false
                 }
@@ -143,7 +142,12 @@ class MainActivity : AppCompatActivity() {
                     binding.btnReindex.isEnabled = true
                     binding.btnChangeFolder.isEnabled = true
                     binding.btnViewFaces.isEnabled = true
-                    binding.tvFolderStats.text = "$peopleCount people indexed ($indexedCount photos)"
+                    binding.tvFolderStats.text =
+                        if (intent.getBooleanExtra(FolderIndexingService.EXTRA_FAILED, false)) {
+                            "Indexing failed. Tap Re-index to retry."
+                        } else {
+                            "$peopleCount people indexed ($indexedCount photos)"
+                        }
                     Toast.makeText(this@MainActivity,
                         "Indexed $peopleCount people ($indexedCount photos)", Toast.LENGTH_SHORT).show()
 
@@ -172,6 +176,17 @@ class MainActivity : AppCompatActivity() {
     )
     private var activeBodyTrack: ActiveBodyTrack? = null
     private var frameCounter = 0
+    private val faceMatchGeneration = java.util.concurrent.atomic.AtomicInteger()
+    private var recentMatchGeneration = -1
+    private var recentFaceMatches = emptyMap<Int, RecentFaceMatch>()
+
+    private data class RecentFaceMatch(
+        val entity: ReferenceFaceEntity,
+        val score: Float,
+        val box: RectF,
+        val checkedAt: Long
+    )
+
 
     // Throttling to avoid recording duplicate detections within short interval
     private val lastDetectionTimestamps = mutableMapOf<String, Long>()
@@ -183,6 +198,7 @@ class MainActivity : AppCompatActivity() {
             .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
             .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_NONE)
             .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
+            .enableTracking()
             .setMinFaceSize(0.04f)
             .build()
     )
@@ -386,6 +402,7 @@ class MainActivity : AppCompatActivity() {
         // Pause / Resume Toggle
         binding.fabPauseResume.setOnClickListener {
             isPaused = !isPaused
+            faceMatchGeneration.incrementAndGet()
             if (isPaused) {
                 binding.fabPauseResume.setImageResource(R.drawable.ic_play)
 
@@ -502,6 +519,7 @@ class MainActivity : AppCompatActivity() {
                 thresholds.indexOf(matchThreshold)
             ) { dialog, which ->
                 matchThreshold = thresholds[which]
+                faceMatchGeneration.incrementAndGet()
                 registerPreferences.edit().putFloat("match_threshold", matchThreshold).apply()
                 updateMatchingSettingsLabels()
                 dialog.dismiss()
@@ -794,6 +812,7 @@ class MainActivity : AppCompatActivity() {
 
                     withContext(Dispatchers.Main) {
                         cachedReferenceFaces.clear()
+                        faceMatchGeneration.incrementAndGet()
                         parsedEmbeddings.clear()
                         personCentroids.clear()
                         personPrimaryEntity.clear()
@@ -917,6 +936,7 @@ class MainActivity : AppCompatActivity() {
 
 
             binding.overlayView.clearBoxes()
+            faceMatchGeneration.incrementAndGet()
             cameraProvider?.unbindAll()
             camera = null
             updateLiveCameraControls()
@@ -1118,8 +1138,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startIndexingReferenceFolder(folderUri: Uri) {
-        if (isIndexingInProgress) {
-            Toast.makeText(this, "Indexing is already running", Toast.LENGTH_SHORT).show()
+        if (isIndexingInProgress || FolderIndexingService.isRunning) {
+            FolderIndexingService.startIndexing(this, folderUri)
+            Toast.makeText(this, "Indexing queued for after the current pass", Toast.LENGTH_SHORT).show()
             return
         }
         isIndexingInProgress = true
@@ -1127,7 +1148,6 @@ class MainActivity : AppCompatActivity() {
         // Show progress in UI immediately
         binding.pbIndexing.visibility = View.VISIBLE
         binding.pbIndexing.isIndeterminate = true
-        binding.btnReindex.isEnabled = false
         binding.btnChangeFolder.isEnabled = false
         binding.btnViewFaces.isEnabled = false
         binding.tvFolderStats.text = "Indexing in background — you can switch apps safely"
@@ -1138,6 +1158,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun cacheEmbeddings(faces: List<ReferenceFaceEntity>) {
+        faceMatchGeneration.incrementAndGet()
         cachedReferenceFaces.clear()
         cachedReferenceFaces.addAll(faces)
         parsedEmbeddings.clear()
@@ -1229,6 +1250,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun bindCameraUseCases(): Boolean {
+        faceMatchGeneration.incrementAndGet()
         if (isCameraPoweredOff) return false
         val provider = cameraProvider ?: return false
         val preview = Preview.Builder()
@@ -1329,8 +1351,24 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            val matchTime = android.os.SystemClock.elapsedRealtime()
+            val generation = faceMatchGeneration.get()
+            if (generation != recentMatchGeneration) {
+                recentMatchGeneration = generation
+                recentFaceMatches = emptyMap()
+            }
+            val reusedMatches = faces.mapNotNull { face ->
+                val id = face.trackingId ?: return@mapNotNull null
+                val match = recentFaceMatches[id] ?: return@mapNotNull null
+                if (matchTime - match.checkedAt <= 250L &&
+                    match.score >= matchThreshold + 0.05f &&
+                    calculateIOU(RectF(face.boundingBox), match.box) >= 0.55f
+                ) id to match else null
+            }.toMap()
+            val nextMatches = mutableMapOf<Int, RecentFaceMatch>()
+
             // Extract upright frame bitmap matching ML Kit coordinate space
-            val uprightFrame = if (faces.isNotEmpty() && parsedEmbeddings.isNotEmpty()) {
+            val uprightFrame = if (faces.size > reusedMatches.size && parsedEmbeddings.isNotEmpty()) {
                 try {
                     val sensorBmp = imageProxyToBitmapSafe(imageProxy)
                     if (sensorBmp != null) {
@@ -1359,10 +1397,16 @@ class MainActivity : AppCompatActivity() {
                 hudMatrix.mapRect(scaledBox)
 
                 var matchedName: String? = null
-                var matchedScore = 0f
+                val trackId = face.trackingId
+                val reusedMatch = trackId?.let { reusedMatches[it] }
+                var matchedScore = reusedMatch?.score ?: 0f
                 var matchedEntity: ReferenceFaceEntity? = null
 
-                if (uprightFrame != null && parsedEmbeddings.isNotEmpty()) {
+                if (reusedMatch != null) {
+                    matchedName = reusedMatch.entity.personName
+                    matchedEntity = reusedMatch.entity
+                }
+                if (reusedMatch == null && uprightFrame != null && parsedEmbeddings.isNotEmpty()) {
                     // 1. High-accuracy canonical eye-landmark affine alignment
                     val alignedCrop = ReferenceFolderIndexer.alignFaceCanonical(uprightFrame, face)
                     if (alignedCrop != null) {
@@ -1440,6 +1484,14 @@ class MainActivity : AppCompatActivity() {
 
                 val isDirectMatch = (matchedName != null && matchedEntity != null && matchedScore >= matchThreshold)
                 if (isDirectMatch) {
+                    if (trackId != null) {
+                        nextMatches[trackId] = RecentFaceMatch(
+                            entity = matchedEntity!!,
+                            score = matchedScore,
+                            box = RectF(box),
+                            checkedAt = reusedMatch?.checkedAt ?: matchTime
+                        )
+                    }
                     val percent = (matchedScore * 100).toInt()
                     val torsoBox = RectF(
                         scaledBox.left - scaledBox.width() * 0.2f,
@@ -1506,6 +1558,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
+            recentFaceMatches = nextMatches
             uprightFrame?.recycle()
 
             runOnUiThread {
@@ -1753,7 +1806,6 @@ class MainActivity : AppCompatActivity() {
                 binding.pbIndexing.isIndeterminate = true
                 binding.tvFolderStats.text = "Indexing in progress..."
             }
-            binding.btnReindex.isEnabled = false
             binding.btnChangeFolder.isEnabled = false
             binding.btnViewFaces.isEnabled = false
         }

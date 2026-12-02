@@ -177,3 +177,34 @@ abstract class FaceDatabase : RoomDatabase() {
         }
     }
 }
+
+/** Keeps distinct views of a person and filters out almost identical references. */
+internal class ReferenceFaceDuplicates {
+    private val embeddingsByPerson = mutableMapOf<String, MutableList<FloatArray>>()
+
+    fun addIfDistinct(person: String, embedding: FloatArray): Boolean {
+        val existing = embeddingsByPerson.getOrPut(person) { mutableListOf() }
+        if (existing.any { similarity(it, embedding) >= THRESHOLD }) return false
+        existing.add(embedding)
+        return true
+    }
+
+    companion object {
+        private const val THRESHOLD = 0.97f
+
+        fun parse(csv: String): FloatArray? {
+            val parts = csv.split(',')
+            if (parts.size != 192) return null
+            return FloatArray(parts.size) { index ->
+                parts[index].toFloatOrNull()?.takeIf { it.isFinite() } ?: return null
+            }
+        }
+
+        private fun similarity(a: FloatArray, b: FloatArray): Float {
+            // MobileFaceNet embeddings are normalized when generated.
+            var dot = 0f
+            for (i in a.indices) dot += a[i] * b[i]
+            return dot
+        }
+    }
+}
