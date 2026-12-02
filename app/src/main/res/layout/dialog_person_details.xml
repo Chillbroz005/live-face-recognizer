@@ -1,26 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
     android:background="@color/background">
 
-    <!-- Header Bar -->
+    <!-- Top Header Bar -->
     <LinearLayout
+        android:id="@+id/headerBarDetails"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
+        android:layout_alignParentTop="true"
         android:background="@color/surface"
+        android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:gravity="center_vertical">
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp">
 
         <ImageButton
             android:id="@+id/btnClosePersonDetails"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="36dp"
+            android:layout_height="36dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Close"
             android:src="@android:drawable/ic_menu_close_clear_cancel"
@@ -29,16 +30,19 @@
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="6dp"
             android:layout_weight="1"
-            android:layout_marginStart="12dp"
             android:orientation="vertical">
 
             <TextView
                 android:id="@+id/tvDetailsPersonName"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:singleLine="true"
                 android:textColor="@color/text_primary"
-                android:textSize="17sp"
+                android:textSize="16sp"
                 android:textStyle="bold"
                 tools:text="Person 1" />
 
@@ -46,56 +50,116 @@
                 android:id="@+id/tvDetailsPhotoCount"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:singleLine="true"
                 android:textColor="@color/accent_cyan"
-                android:textSize="12sp"
+                android:textSize="11sp"
                 tools:text="10 Reference Photos" />
-
         </LinearLayout>
 
+
+        <!-- Select Mode Toggle Button -->
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnAddPhotosToPerson"
+            android:id="@+id/btnToggleSelectMode"
             style="@style/Widget.Material3.Button.TonalButton"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Add Photos"
-            android:textSize="12sp"
-            app:icon="@drawable/ic_add_person"
-            app:iconPadding="4dp"
-            app:iconSize="16dp"
+            android:layout_height="38dp"
+            android:layout_marginEnd="6dp"
+            android:text="Select"
+            android:textSize="11sp"
             app:cornerRadius="8dp" />
 
-        <com.google.android.material.button.MaterialButton
+        <!-- Rename Button -->
+        <ImageButton
             android:id="@+id/btnRenamePerson"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:text="Rename"
-            android:textSize="12sp"
-            app:cornerRadius="8dp" />
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/badge_background"
+            android:backgroundTint="@color/surface_elevated"
+            android:contentDescription="Rename Person"
+            android:src="@android:drawable/ic_menu_edit"
+            app:tint="@color/text_primary" />
 
-        <com.google.android.material.button.MaterialButton
+        <!-- Add Photos Button -->
+        <ImageButton
+            android:id="@+id/btnAddPhotosToPerson"
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/badge_background"
+            android:backgroundTint="@color/surface_elevated"
+            android:contentDescription="Add Photos"
+            android:src="@drawable/ic_add_person"
+            app:tint="@color/text_primary" />
+
+        <!-- Delete Person Button -->
+        <ImageButton
             android:id="@+id/btnDeletePersonInDetails"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:text="Delete"
-            android:textColor="#EF4444"
-            app:icon="@drawable/ic_delete"
-            app:iconTint="#EF4444"
-            app:iconPadding="4dp"
-            app:iconSize="16dp"
-            android:textSize="12sp"
-            app:cornerRadius="8dp" />
-
+            android:layout_width="38dp"
+            android:layout_height="38dp"
+            android:background="@drawable/badge_background"
+            android:backgroundTint="#4CDC2626"
+            android:contentDescription="Delete Person"
+            android:src="@drawable/ic_delete"
+            app:tint="#F87171" />
     </LinearLayout>
 
+    <!-- Main Photos Grid -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvPersonPhotos"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:padding="8dp"
-        android:clipToPadding="false" />
+        android:layout_above="@+id/layoutPersonSelectionBar"
+        android:layout_below="@id/headerBarDetails"
+        android:clipToPadding="false"
+        android:padding="6dp" />
 
-</LinearLayout>
+    <!-- Selection Actions Bar (Appears in Select Mode) -->
+    <LinearLayout
+        android:id="@+id/layoutPersonSelectionBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_alignParentBottom="true"
+        android:background="@color/surface"
+        android:elevation="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="10dp"
+        android:visibility="gone">
+
+        <com.google.android.material.checkbox.MaterialCheckBox
+            android:id="@+id/cbSelectAllPersonPhotos"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Select All"
+            android:textColor="@color/text_primary"
+            android:textSize="12sp"
+            app:buttonTint="@color/accent_cyan" />
+
+        <TextView
+            android:id="@+id/tvPersonSelectionCount"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:textColor="@color/text_secondary"
+            android:textSize="12sp"
+            android:text="0 selected" />
+
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnDeleteSelectedPhotos"
+            style="@style/Widget.Material3.Button"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:backgroundTint="#EF4444"
+            android:text="Delete"
+            android:textSize="11sp"
+            app:cornerRadius="8dp"
+            app:icon="@drawable/ic_delete"
+            app:iconSize="14dp" />
+
+    </LinearLayout>
+
+</RelativeLayout>

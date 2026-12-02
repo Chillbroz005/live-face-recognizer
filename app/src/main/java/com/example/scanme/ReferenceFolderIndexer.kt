@@ -454,19 +454,31 @@ class ReferenceFolderIndexer(private val context: Context) {
         folderUri: String = "enrolled",
         originalUri: String = ""
     ): ReferenceFaceEntity = withContext(Dispatchers.IO) {
-        val thumbUri = saveCroppedFaceThumbnail(faceCrop.thumbnailBitmap)
-        val embedding = embeddingHelper.extractEmbedding(faceCrop.alignedEmbeddingBitmap)
-        val csv = embedding.joinToString(",")
-
-        val entity = ReferenceFaceEntity(
-            personName = personName,
-            photoUriString = thumbUri,
-            folderUriString = folderUri,
-            embeddingCsv = csv,
-            originalPhotoUriString = originalUri
-        )
+        val entity = prepareFaceEnrollment(personName, faceCrop, folderUri, originalUri)
         db.faceDao().insertReferenceFace(entity)
         entity
+    }
+
+    fun prepareFaceEnrollment(
+        personName: String,
+        faceCrop: DetectedFaceCrop,
+        folderUri: String = "enrolled",
+        originalUri: String = "",
+        thumbnailDirectory: String = "face_thumbnails"
+    ): ReferenceFaceEntity {
+        val embedding = embeddingHelper.extractEmbedding(faceCrop.alignedEmbeddingBitmap)
+        return ReferenceFaceEntity(
+            personName = personName,
+            photoUriString = saveCroppedFaceThumbnail(faceCrop.thumbnailBitmap, thumbnailDirectory),
+            folderUriString = folderUri,
+            embeddingCsv = embedding.joinToString(","),
+            originalPhotoUriString = originalUri
+        )
+    }
+
+    fun closeEnrollmentResources() {
+        detector.close()
+        embeddingHelper.close()
     }
 
     suspend fun enrollSingleFace(
@@ -490,8 +502,8 @@ class ReferenceFolderIndexer(private val context: Context) {
         entity
     }
 
-    private fun saveCroppedFaceThumbnail(faceBitmap: Bitmap): String {
-        val cropsDir = File(context.filesDir, "face_thumbnails")
+    private fun saveCroppedFaceThumbnail(faceBitmap: Bitmap, directory: String = "face_thumbnails"): String {
+        val cropsDir = File(context.filesDir, directory)
         if (!cropsDir.exists()) {
             cropsDir.mkdirs()
         }
@@ -552,10 +564,18 @@ class ReferenceFolderIndexer(private val context: Context) {
     fun extractFaceCropsFromUri(uri: Uri): List<DetectedFaceCrop> {
         val original = decodeOrientedBitmapFromUri(uri, 1600, 1600) ?: return emptyList()
         return try {
+            extractFaceCrops(original)
+        } finally {
+            original.recycle()
+        }
+    }
+
+    fun extractFaceCrops(original: Bitmap, requireSingleFace: Boolean = false): List<DetectedFaceCrop> {
+        return try {
             val inputImage = InputImage.fromBitmap(original, 0)
             val task = detector.process(inputImage)
             val faces = Tasks.await(task)
-            if (faces.isEmpty()) return emptyList()
+            if (faces.isEmpty() || (requireSingleFace && faces.size != 1)) return emptyList()
 
             // Capture all clear faces in single/group photo with width and height >= 48 pixels,
             // and filter out extreme pose angles (> 40 deg yaw) that produce bad embeddings
@@ -585,8 +605,6 @@ class ReferenceFolderIndexer(private val context: Context) {
             resultList
         } catch (_: Exception) {
             emptyList()
-        } finally {
-            original.recycle()
         }
     }
 

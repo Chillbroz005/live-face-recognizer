@@ -18,6 +18,7 @@ import com.example.scanme.databinding.DialogIndexedFacesBinding
 class IndexedFacesDialog(
     context: Context,
     private val faces: List<ReferenceFaceEntity>,
+    private val onRegisteredRequested: () -> Unit,
     private val onPersonRenamed: (oldName: String, newName: String) -> Unit,
     private val onPersonDeleted: (personName: String) -> Unit,
     private val onPeopleMerged: (targetName: String, oldNames: List<String>) -> Unit,
@@ -31,6 +32,8 @@ class IndexedFacesDialog(
 
     private lateinit var binding: DialogIndexedFacesBinding
     private lateinit var adapter: PersonGroupAdapter
+    private val preferences = context.getSharedPreferences("scan_me_prefs", Context.MODE_PRIVATE)
+    private var newestFirst = preferences.getBoolean("indexed_newest_first", true)
     private val personGroups = mutableListOf<PersonGroup>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,6 +48,23 @@ class IndexedFacesDialog(
         )
         window?.setBackgroundDrawable(ColorDrawable(Color.parseColor("#0F172A")))
 
+        binding.btnRegisteredView.setOnClickListener {
+            dismiss()
+            onRegisteredRequested()
+        }
+        binding.btnSortIndexed.setOnClickListener {
+            AlertDialog.Builder(context)
+                .setTitle("Sort by time indexed")
+                .setSingleChoiceItems(arrayOf("Newest first", "Oldest first"), if (newestFirst) 0 else 1) { dialog, which ->
+                    newestFirst = which == 0
+                    preferences.edit().putBoolean("indexed_newest_first", newestFirst).apply()
+                    sortPersonGroups()
+                    adapter.submitList(personGroups.toList()) { adapter.notifyDataSetChanged() }
+                    dialog.dismiss()
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
         setupUI()
     }
 
@@ -53,51 +73,14 @@ class IndexedFacesDialog(
             dismiss()
         }
 
-        binding.btnChangeFolderInDialog.setOnClickListener {
-            dismiss()
-            onChangeFolder()
-        }
-
         binding.btnSelectFolderEmpty.setOnClickListener {
             dismiss()
             onChangeFolder()
         }
 
-        binding.btnSettingsInDialog.setOnClickListener {
-            IndexingSettingsDialog(context) {
-                dismiss()
-                onChangeFolder()
-            }.show()
-        }
-
         binding.btnAddPersonInDialog.setOnClickListener {
             dismiss()
             onAddPersonRequested()
-        }
-
-        // Globe icon triggers Mass Reverse Search across people
-        binding.btnReverseSearchInDialog.setOnClickListener {
-            if (personGroups.isEmpty()) {
-                Toast.makeText(context, "No indexed faces to search", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            val selected = personGroups.filter { it.isSelected }
-            if (selected.isNotEmpty()) {
-                val allFaces = selected.flatMap { it.entities }
-                val title = if (selected.size == 1) selected.first().personName else "${selected.size} People"
-                SocialSearchDialog(context, title, allFaces).show()
-            } else {
-                // Enter Selection Mode and select all by default for Mass Reverse Search
-                adapter.isDeleteMode = true
-                adapter.isMergeMode = false
-                binding.layoutMergeBar.visibility = View.GONE
-                updateMergeButtonState(false)
-                personGroups.forEach { it.isSelected = true }
-                binding.layoutDeleteSelectionBar.visibility = View.VISIBLE
-                adapter.notifyDataSetChanged()
-                updateDeleteBarState()
-                Toast.makeText(context, "All people selected for Mass Reverse Search. Tap 'Web Search' or select specific people.", Toast.LENGTH_LONG).show()
-            }
         }
 
         // Trash icon toggles Multi-Selection Delete mode
@@ -186,7 +169,7 @@ class IndexedFacesDialog(
                 }
             }
         }
-        (binding.tvIndexedCount.parent as? ViewGroup)?.addView(btnToggleView)
+        binding.indexedActions.addView(btnToggleView)
         adapter.submitList(personGroups.toList())
 
         // Merge mode toggle
@@ -196,6 +179,7 @@ class IndexedFacesDialog(
             if (nextState) {
                 adapter.isDeleteMode = false
                 binding.layoutDeleteSelectionBar.visibility = View.GONE
+                clearSelections()
             }
             binding.layoutMergeBar.visibility = if (nextState) View.VISIBLE else View.GONE
             updateMergeButtonState(nextState)
@@ -229,14 +213,6 @@ class IndexedFacesDialog(
             adapter.isDeleteMode = false
             binding.layoutDeleteSelectionBar.visibility = View.GONE
             clearSelections()
-        }
-
-        binding.btnReverseSearchSelected.setOnClickListener {
-            val selected = personGroups.filter { it.isSelected }
-            if (selected.isEmpty()) return@setOnClickListener
-            val allFaces = selected.flatMap { it.entities }
-            val title = if (selected.size == 1) selected.first().personName else "${selected.size} People"
-            SocialSearchDialog(context, title, allFaces).show()
         }
 
         binding.btnConfirmDeleteSelected.setOnClickListener {
@@ -297,7 +273,17 @@ class IndexedFacesDialog(
                 )
             )
         }
-        personGroups.sortByDescending { it.photoCount }
+        sortPersonGroups()
+    }
+
+    private fun sortPersonGroups() {
+        val order = compareBy<ReferenceFaceEntity> { it.createdAt }.thenBy { it.id }
+        val photoOrder = if (newestFirst) order.reversed() else order
+        personGroups.forEach { group ->
+            group.entities.sortWith(photoOrder)
+            group.entities.firstOrNull()?.let { group.primaryPhotoUri = it.photoUriString }
+        }
+        personGroups.sortWith(compareBy(nullsLast(photoOrder)) { it.entities.firstOrNull() })
     }
 
     private fun updateCountHeader() {
@@ -329,9 +315,9 @@ class IndexedFacesDialog(
 
     private fun updateMergeButtonState(isActive: Boolean) {
         if (isActive) {
-            binding.btnMergeInDialog.setColorFilter(Color.parseColor("#38BDF8"))
+            binding.btnMergeInDialog.setTextColor(Color.parseColor("#38BDF8"))
         } else {
-            binding.btnMergeInDialog.setColorFilter(Color.WHITE)
+            binding.btnMergeInDialog.setTextColor(Color.WHITE)
         }
     }
 
@@ -413,8 +399,6 @@ class IndexedFacesDialog(
         binding.tvDeleteSelectionCount.text = "$selectedCount of $total selected"
         binding.btnConfirmDeleteSelected.isEnabled = selectedCount > 0
         binding.btnConfirmDeleteSelected.text = if (selectedCount > 0) "Delete ($selectedCount)" else "Delete"
-        binding.btnReverseSearchSelected.isEnabled = selectedCount > 0
-        binding.btnReverseSearchSelected.text = if (selectedCount > 0) "Web Search ($selectedCount)" else "Web Search"
         binding.cbSelectAllDelete.isChecked = (selectedCount == total && total > 0)
     }
 }

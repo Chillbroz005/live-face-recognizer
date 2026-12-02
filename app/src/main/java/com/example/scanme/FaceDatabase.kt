@@ -24,6 +24,24 @@ data class ReferenceFaceEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "registered_faces")
+data class RegisteredFaceEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val personName: String,
+    val photoUriString: String,
+    val embeddingCsv: String,
+    val createdAt: Long
+) {
+    fun asReferenceFace() = ReferenceFaceEntity(
+        id = id,
+        personName = personName,
+        photoUriString = photoUriString,
+        folderUriString = "enrolled",
+        embeddingCsv = embeddingCsv,
+        createdAt = createdAt
+    )
+}
+
 @Entity(tableName = "detection_records")
 data class DetectionRecordEntity(
     @PrimaryKey(autoGenerate = true)
@@ -43,6 +61,15 @@ data class PersonDetectionSummary(
 
 @Dao
 interface FaceDao {
+
+    @Insert
+    suspend fun insertRegisteredFace(face: RegisteredFaceEntity)
+
+    @Query("SELECT * FROM registered_faces ORDER BY createdAt DESC, id DESC")
+    suspend fun getRegisteredFaces(): List<RegisteredFaceEntity>
+
+    @Query("DELETE FROM registered_faces WHERE id = :id")
+    suspend fun deleteRegisteredFace(id: Long)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertReferenceFace(face: ReferenceFaceEntity): Long
@@ -112,8 +139,8 @@ interface FaceDao {
 }
 
 @Database(
-    entities = [ReferenceFaceEntity::class, DetectionRecordEntity::class],
-    version = 2,
+    entities = [ReferenceFaceEntity::class, DetectionRecordEntity::class, RegisteredFaceEntity::class],
+    version = 3,
     exportSchema = false
 )
 abstract class FaceDatabase : RoomDatabase() {
@@ -124,6 +151,16 @@ abstract class FaceDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: FaceDatabase? = null
 
+        private val registeredFaceMigration = object : androidx.room.migration.Migration(2, 3) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS registered_faces (" +
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, personName TEXT NOT NULL, " +
+                    "photoUriString TEXT NOT NULL, embeddingCsv TEXT NOT NULL, createdAt INTEGER NOT NULL)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): FaceDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -131,6 +168,7 @@ abstract class FaceDatabase : RoomDatabase() {
                     FaceDatabase::class.java,
                     "face_scanner.db"
                 )
+                    .addMigrations(registeredFaceMigration)
                     .fallbackToDestructiveMigration()
                     .build()
                 INSTANCE = instance

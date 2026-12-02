@@ -29,6 +29,15 @@
                 android:background="#1E293B"
                 tools:src="@tools:sample/avatars" />
 
+            <com.google.android.material.checkbox.MaterialCheckBox
+                android:id="@+id/cbSelectFace"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|start"
+                android:layout_margin="4dp"
+                android:visibility="gone"
+                app:buttonTint="@color/accent_cyan" />
+
             <ImageButton
                 android:id="@+id/btnDeleteFaceItem"
                 android:layout_width="32dp"

@@ -47,15 +47,6 @@ class PersonDetailsDialog(
         binding.tvDetailsPersonName.text = personGroup.personName
         updatePhotoCountText()
 
-        binding.btnSocialSearch.setOnClickListener {
-            val facesToSearch = if (adapter.selectedIds.isNotEmpty()) {
-                personGroup.entities.filter { adapter.selectedIds.contains(it.id) }
-            } else {
-                personGroup.entities
-            }
-            SocialSearchDialog(context, personGroup.personName, facesToSearch).show()
-        }
-
         binding.btnToggleSelectMode.setOnClickListener {
             val next = !adapter.isSelectionMode
             adapter.isSelectionMode = next
@@ -97,15 +88,6 @@ class PersonDetailsDialog(
             }
             adapter.notifyDataSetChanged()
             updateSelectionBar()
-        }
-
-        binding.btnSearchSelectedFaces.setOnClickListener {
-            val facesToSearch = if (adapter.selectedIds.isNotEmpty()) {
-                personGroup.entities.filter { adapter.selectedIds.contains(it.id) }
-            } else {
-                personGroup.entities
-            }
-            SocialSearchDialog(context, personGroup.personName, facesToSearch).show()
         }
 
         binding.btnDeleteSelectedPhotos.setOnClickListener {
@@ -177,7 +159,6 @@ class PersonDetailsDialog(
         val count = adapter.selectedIds.size
         val total = personGroup.entities.size
         binding.tvPersonSelectionCount.text = "$count of $total selected"
-        binding.btnSearchSelectedFaces.text = if (count > 0) "Search ($count)" else "Search (All)"
         binding.btnDeleteSelectedPhotos.text = if (count > 0) "Delete ($count)" else "Delete"
         binding.btnDeleteSelectedPhotos.isEnabled = count > 0
         binding.cbSelectAllPersonPhotos.isChecked = (count == total && total > 0)

@@ -1,45 +1,55 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.coordinatorlayout.widget.CoordinatorLayout
+<LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/background">
+    android:background="@color/background"
+    android:orientation="vertical">
 
-    <com.google.android.material.appbar.AppBarLayout
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content">
-
+        android:layout_height="?attr/actionBarSize">
         <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
             android:background="@color/surface"
-            app:navigationIcon="@drawable/ic_view_indexed_faces"
-            app:navigationContentDescription="View Indexed Faces"
-            app:title="@string/title_live_scanner"
+            app:title="Live Camera"
             app:titleTextColor="@color/text_primary" />
 
-    </com.google.android.material.appbar.AppBarLayout>
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCameraOptions"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end|center_vertical"
+            android:layout_marginEnd="8dp"
+            android:text="Camera options" />
+    </FrameLayout>
 
     <androidx.core.widget.NestedScrollView
+        android:id="@+id/pageScroll"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        app:layout_behavior="@string/appbar_scrolling_view_behavior"
-        android:fillViewport="true"
-        android:clipToPadding="false"
-        android:paddingBottom="56dp">
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <!-- Camera Viewport with HUD Overlay -->
+            <LinearLayout
+                android:id="@+id/pageCamera"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
             <FrameLayout
                 android:layout_width="match_parent"
-                android:layout_height="350dp"
+                android:layout_height="320dp"
                 android:background="#000000">
 
                 <androidx.camera.view.PreviewView
@@ -96,75 +106,6 @@
                     </LinearLayout>
 
                 </com.google.android.material.card.MaterialCardView>
-
-                <!-- Camera Controls Overlay (Hide Preview, Camera Power, Pause/Resume, Flashlight, Switch Camera) -->
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="top|end"
-                    android:layout_margin="12dp"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.floatingactionbutton.FloatingActionButton
-                        android:id="@+id/fabHidePreview"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        app:fabCustomSize="36dp"
-                        app:maxImageSize="18dp"
-                        android:contentDescription="Hide or Show Camera Preview"
-                        app:backgroundTint="@color/surface"
-                        app:tint="@color/text_primary"
-                        android:src="@drawable/ic_visibility" />
-
-                    <com.google.android.material.floatingactionbutton.FloatingActionButton
-                        android:id="@+id/fabCameraPower"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        app:fabCustomSize="36dp"
-                        app:maxImageSize="18dp"
-                        android:contentDescription="Turn Camera Off or On"
-                        app:backgroundTint="@color/surface"
-                        app:tint="@color/text_primary"
-                        android:src="@android:drawable/ic_menu_camera" />
-
-                    <com.google.android.material.floatingactionbutton.FloatingActionButton
-                        android:id="@+id/fabPauseResume"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        app:fabCustomSize="36dp"
-                        app:maxImageSize="18dp"
-                        android:contentDescription="Pause or Resume"
-                        app:backgroundTint="@color/surface"
-                        app:tint="@color/text_primary"
-                        android:src="@drawable/ic_pause" />
-
-                    <com.google.android.material.floatingactionbutton.FloatingActionButton
-                        android:id="@+id/fabTorch"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        app:fabCustomSize="36dp"
-                        app:maxImageSize="18dp"
-                        android:contentDescription="Flashlight"
-                        app:backgroundTint="@color/surface"
-                        app:tint="@color/text_primary"
-                        android:src="@drawable/ic_flashlight_off" />
-
-                    <com.google.android.material.floatingactionbutton.FloatingActionButton
-                        android:id="@+id/fabSwitchCamera"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        app:fabCustomSize="36dp"
-                        app:maxImageSize="18dp"
-                        android:contentDescription="Switch Camera"
-                        app:backgroundTint="@color/surface"
-                        app:tint="@color/text_primary"
-                        android:src="@drawable/ic_camera_flip" />
-
-                </LinearLayout>
 
                 <!-- Stealth Mode Overlay (Visual Preview Hidden, Camera still scanning!) -->
                 <LinearLayout
@@ -270,19 +211,63 @@
                     android:visibility="gone" />
 
             </FrameLayout>
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="8dp"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="16dp">
+                    <Button
+                        android:id="@+id/fabSwitchCamera"
+                        android:layout_width="wrap_content"
+                        android:layout_height="48dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="8dp"
+                        android:text="Back"
+                        android:textAllCaps="false" />
 
+                    <com.google.android.material.floatingactionbutton.FloatingActionButton
+                        android:id="@+id/fabTorch"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        app:fabCustomSize="36dp"
+                        app:maxImageSize="18dp"
+                        android:contentDescription="Flashlight"
+                        app:backgroundTint="@color/surface"
+                        app:tint="@color/text_primary"
+                        android:src="@drawable/ic_flashlight_off" />
+
+                    <com.google.android.material.floatingactionbutton.FloatingActionButton
+                        android:id="@+id/fabPauseResume"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        app:fabCustomSize="36dp"
+                        app:maxImageSize="18dp"
+                        android:contentDescription="Pause or Resume"
+                        app:backgroundTint="@color/surface"
+                        app:tint="@color/text_primary"
+                        android:src="@drawable/ic_pause" />
+
+                    <Button
+                        android:id="@+id/btnLiveRegister"
+                        android:layout_width="wrap_content"
+                        android:layout_height="48dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="8dp"
+                        android:text="Register"
+                        android:textAllCaps="false"
+                        android:contentDescription="Live Face Register" />
+                </LinearLayout>
                 <!-- Live Matched Person Banner (Positioned OUTSIDE camera viewport so preview is completely clear!) -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardLiveMatch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginBottom="12dp"
+                    android:layout_marginTop="12dp"
                     android:visibility="gone"
                     app:cardBackgroundColor="@color/surface"
                     app:cardCornerRadius="14dp"
@@ -355,6 +340,39 @@
 
                 </com.google.android.material.card.MaterialCardView>
 
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/pageLibrary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:visibility="gone">
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="12dp"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnViewFaces"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="8dp"
+                        android:layout_weight="1"
+                        android:text="Indexed" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnOpenRegistered"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Registered" />
+                </LinearLayout>
+
                 <!-- Reference Folder Selection Card -->
                 <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
@@ -423,33 +441,12 @@
                             app:iconPadding="8dp"
                             app:cornerRadius="10dp" />
 
-                        <!-- Row 2: Secondary Tools: View Faces & Re-index Faces -->
+                        <!-- Re-index the reference folder -->
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
                             android:orientation="horizontal">
-
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btnViewFaces"
-                                android:layout_width="0dp"
-                                android:layout_height="44dp"
-                                android:layout_weight="1"
-                                android:text="View Faces"
-                                android:textSize="12sp"
-                                android:singleLine="true"
-                                android:maxLines="1"
-                                android:ellipsize="none"
-                                android:textStyle="bold"
-                                android:textColor="@color/text_primary"
-                                app:backgroundTint="@color/surface_elevated"
-                                app:icon="@drawable/ic_view_indexed_faces"
-                                app:iconTint="@color/accent_cyan"
-                                app:iconGravity="textStart"
-                                app:iconPadding="4dp"
-                                app:strokeColor="@color/card_border"
-                                app:strokeWidth="1.5dp"
-                                app:cornerRadius="8dp" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnReindex"
@@ -479,6 +476,155 @@
 
                 </com.google.android.material.card.MaterialCardView>
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnLibraryAddPerson"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="start|center_vertical"
+                    android:minHeight="48dp"
+                    android:text="Add person" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/pageHistory"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:visibility="gone">
+                <!-- History Header -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:layout_marginBottom="8dp">
+
+                    <TextView
+                        android:id="@+id/tvHistoryHeader"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/title_detection_history"
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        android:textColor="@color/text_primary" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnClearHistory"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Clear history"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="12sp" />
+
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvEmptyHistory"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:padding="20dp"
+                    android:gravity="center"
+                    android:text="@string/empty_history"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvDetections"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:nestedScrollingEnabled="false" />
+
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/pageSettings"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="Camera"
+                    android:textColor="@color/text_primary"
+                    android:textAppearance="?attr/textAppearanceTitleMedium" />
+                <!-- Background Live Detection Card -->
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="12dp"
+                    app:cardBackgroundColor="@color/surface"
+                    app:cardCornerRadius="12dp"
+                    app:strokeColor="@color/card_border"
+                    app:strokeWidth="1dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchBackgroundDetection"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="Background Live Matching"
+                            android:textSize="15sp"
+                            android:textStyle="bold"
+                            android:textColor="@color/text_primary" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Keeps live camera matcher running via Foreground Service and alerts via notifications when minimized"
+                            android:textSize="12sp"
+                            android:textColor="@color/text_secondary" />
+
+                    </LinearLayout>
+
+                </com.google.android.material.card.MaterialCardView>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="Registration &amp; matching"
+                    android:textColor="@color/text_primary"
+                    android:textAppearance="?attr/textAppearanceTitleMedium" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRegisterMode"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="start|center_vertical"
+                    android:minHeight="48dp"
+                    android:text="Live Register Mode" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnMatchingSensitivity"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="start|center_vertical"
+                    android:minHeight="48dp"
+                    android:text="Matching sensitivity" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="Alerts"
+                    android:textColor="@color/text_primary"
+                    android:textAppearance="?attr/textAppearanceTitleMedium" />
                 <!-- Detection Feedback & Alerts Card -->
                 <com.google.android.material.card.MaterialCardView
                     android:layout_width="match_parent"
@@ -575,92 +721,51 @@
 
                 </com.google.android.material.card.MaterialCardView>
 
-                <!-- Background Live Detection Card -->
-                <com.google.android.material.card.MaterialCardView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="12dp"
-                    app:cardBackgroundColor="@color/surface"
-                    app:cardCornerRadius="12dp"
-                    app:strokeColor="@color/card_border"
-                    app:strokeWidth="1dp">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="14dp">
-
-                        <com.google.android.material.materialswitch.MaterialSwitch
-                            android:id="@+id/switchBackgroundDetection"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="Background Live Matching"
-                            android:textSize="15sp"
-                            android:textStyle="bold"
-                            android:textColor="@color/text_primary" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="Keeps live camera matcher running via Foreground Service and alerts via notifications when minimized"
-                            android:textSize="12sp"
-                            android:textColor="@color/text_secondary" />
-
-                    </LinearLayout>
-
-                </com.google.android.material.card.MaterialCardView>
-
-                <!-- History Header -->
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:layout_marginBottom="8dp">
-
-                    <TextView
-                        android:id="@+id/tvHistoryHeader"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:text="@string/title_detection_history"
-                        android:textSize="16sp"
-                        android:textStyle="bold"
-                        android:textColor="@color/text_primary" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnClearHistory"
-                        style="@style/Widget.Material3.Button.TextButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Clear Logs"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="12sp" />
-
-                </LinearLayout>
-
                 <TextView
-                    android:id="@+id/tvEmptyHistory"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:padding="20dp"
-                    android:gravity="center"
-                    android:text="@string/empty_history"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
+                    android:layout_marginTop="12dp"
+                    android:text="Data"
+                    android:textColor="@color/text_primary"
+                    android:textAppearance="?attr/textAppearanceTitleMedium" />
 
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/rvDetections"
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnBackupRestore"
+                    style="@style/Widget.Material3.Button.TextButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:nestedScrollingEnabled="false" />
+                    android:gravity="start|center_vertical"
+                    android:minHeight="48dp"
+                    android:text="Backup and restore" />
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDeleteIndexed"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="start|center_vertical"
+                    android:minHeight="48dp"
+                    android:text="Delete all indexed faces" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnCheckUpdates"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="start|center_vertical"
+                    android:minHeight="48dp"
+                    android:text="Check for updates" />
             </LinearLayout>
-
         </LinearLayout>
-
     </androidx.core.widget.NestedScrollView>
 
-</androidx.coordinatorlayout.widget.CoordinatorLayout>
+    <com.google.android.material.bottomnavigation.BottomNavigationView
+        android:id="@+id/mainNavigation"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/surface"
+        app:itemIconTint="@color/text_primary"
+        app:itemTextColor="@color/text_primary"
+        app:labelVisibilityMode="labeled"
+        app:menu="@menu/main_navigation" />
+</LinearLayout>

@@ -31,6 +31,13 @@ import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
+import androidx.room.withTransaction
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicReference
+import java.io.File
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -76,6 +83,19 @@ class MainActivity : AppCompatActivity() {
 
     private var cameraProvider: ProcessCameraProvider? = null
     private var camera: Camera? = null
+    private val registrationFrame = AtomicReference<CompletableDeferred<Bitmap?>?>()
+    private var registrationInProgress = false
+    private val registerPreferences by lazy { getSharedPreferences("scan_me_prefs", MODE_PRIVATE) }
+    private val liveRegisterMode
+        get() = LiveRegisterMode.entries.firstOrNull {
+            it.name == registerPreferences.getString("live_register_mode", null)
+        } ?: LiveRegisterMode.REGISTERED
+
+    private enum class LiveRegisterMode(val label: String) {
+        INDEXED("Merge with indexed photos"),
+        REGISTERED("Keep in Registered"),
+        DISABLED("Disabled")
+    }
     private var lensFacing = CameraSelector.LENS_FACING_BACK
     private var isTorchOn = false
     private var isPaused = false
@@ -303,102 +323,19 @@ class MainActivity : AppCompatActivity() {
             binding.cardLiveMatch.visibility = View.GONE
         }
 
-        // Left side navigation icon to view indexed faces
-        binding.toolbar.setNavigationOnClickListener {
-            showIndexedFacesDialog()
+        setupNavigation()
+        updateMatchingSettingsLabels()
+        binding.btnRegisterMode.setOnClickListener { showLiveRegisterMode() }
+        binding.btnMatchingSensitivity.setOnClickListener { showMatchingSensitivity() }
+        binding.btnBackupRestore.setOnClickListener { showBackupRestoreDialog() }
+        binding.btnDeleteIndexed.setOnClickListener { confirmDeleteAllReferenceFaces() }
+        binding.btnCheckUpdates.setOnClickListener { checkForAppUpdates(isManual = true) }
+        binding.btnOpenRegistered.setOnClickListener { showRegisteredFaces() }
+        binding.btnLibraryAddPerson.setOnClickListener {
+            addPersonTargetName = null
+            addPersonPickerLauncher.launch("image/*")
         }
 
-        binding.toolbar.inflateMenu(R.menu.main_menu)
-        binding.toolbar.menu.findItem(R.id.action_toggle_sound)?.isChecked = isSoundEnabled
-        binding.toolbar.menu.findItem(R.id.action_toggle_vibration)?.isChecked = isVibrationEnabled
-        binding.toolbar.menu.findItem(R.id.action_toggle_notifications)?.isChecked = isNotificationEnabled
-
-        binding.toolbar.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                R.id.action_add_person -> {
-                    addPersonPickerLauncher.launch("image/*")
-                    true
-                }
-                R.id.action_change_folder -> {
-                    folderPickerLauncher.launch(folderManager.getFolderUri())
-                    true
-                }
-                R.id.action_hide_camera_preview -> {
-                    toggleStealthMode()
-                    item.isChecked = isStealthMode
-                    true
-                }
-                R.id.action_toggle_camera_power -> {
-                    toggleCameraPower()
-                    item.title = if (isCameraPoweredOff) "Turn Camera On" else "Turn Camera Off"
-                    true
-                }
-                R.id.action_toggle_sound -> {
-                    isSoundEnabled = !isSoundEnabled
-                    item.isChecked = isSoundEnabled
-                    feedbackHelper.isSoundEnabled = isSoundEnabled
-                    binding.switchSoundAlert.isChecked = isSoundEnabled
-                    prefs.edit().putBoolean("pref_sound_enabled", isSoundEnabled).apply()
-                    updateSoundToneUI()
-                    Toast.makeText(this, if (isSoundEnabled) "Sound alerts enabled" else "Sound alerts disabled", Toast.LENGTH_SHORT).show()
-                    true
-                }
-                R.id.action_select_sound_tone -> {
-                    showRingtonePicker()
-                    true
-                }
-                R.id.action_toggle_vibration -> {
-                    isVibrationEnabled = !isVibrationEnabled
-                    item.isChecked = isVibrationEnabled
-                    feedbackHelper.isVibrationEnabled = isVibrationEnabled
-                    binding.switchVibrationAlert.isChecked = isVibrationEnabled
-                    prefs.edit().putBoolean("pref_vibration_enabled", isVibrationEnabled).apply()
-                    Toast.makeText(this, if (isVibrationEnabled) "Vibration alerts enabled" else "Vibration alerts disabled", Toast.LENGTH_SHORT).show()
-                    true
-                }
-                R.id.action_toggle_notifications -> {
-                    isNotificationEnabled = !isNotificationEnabled
-                    item.isChecked = isNotificationEnabled
-                    binding.switchNotificationAlert.isChecked = isNotificationEnabled
-                    prefs.edit().putBoolean("pref_notification_enabled", isNotificationEnabled).apply()
-                    Toast.makeText(this, if (isNotificationEnabled) "Notifications enabled" else "Notifications disabled", Toast.LENGTH_SHORT).show()
-                    true
-                }
-                R.id.sens_strict -> {
-                    matchThreshold = 0.70f
-                    prefs.edit().putFloat("match_threshold", matchThreshold).apply()
-                    Toast.makeText(this, "Sensitivity: Strict (70%)", Toast.LENGTH_SHORT).show()
-                    true
-                }
-                R.id.sens_balanced -> {
-                    matchThreshold = 0.60f
-                    prefs.edit().putFloat("match_threshold", matchThreshold).apply()
-                    Toast.makeText(this, "Sensitivity: Balanced (60%)", Toast.LENGTH_SHORT).show()
-                    true
-                }
-                R.id.sens_relaxed -> {
-                    matchThreshold = 0.52f
-                    prefs.edit().putFloat("match_threshold", matchThreshold).apply()
-                    Toast.makeText(this, "Sensitivity: Relaxed / Low Light (52%)", Toast.LENGTH_SHORT).show()
-                    true
-                }
-                R.id.action_backup_restore -> {
-                    showBackupRestoreDialog()
-                    true
-                }
-                R.id.action_delete_all_faces -> {
-                    confirmDeleteAllReferenceFaces()
-                    true
-                }
-                R.id.action_check_updates -> {
-                    checkForAppUpdates(isManual = true)
-                    true
-                }
-                else -> false
-            }
-        }
-
-        // Camera Quick Folder Chip
         binding.cardQuickFolder.setOnClickListener {
             folderPickerLauncher.launch(folderManager.getFolderUri())
         }
@@ -421,23 +358,20 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnClearHistory.setOnClickListener {
-            lifecycleScope.launch(Dispatchers.IO) {
-                db.faceDao().clearAllDetections()
-            }
+            AlertDialog.Builder(this)
+                .setTitle("Clear detection history?")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Clear") { _, _ ->
+                    lifecycleScope.launch(Dispatchers.IO) { db.faceDao().clearAllDetections() }
+                }
+                .show()
         }
 
-        // Hide Camera Preview (Stealth Mode) Toggle
-        binding.fabHidePreview.setOnClickListener {
-            toggleStealthMode()
-        }
         binding.btnUnhidePreview.setOnClickListener {
             toggleStealthMode(false)
         }
 
         // Camera Power On/Off Toggle
-        binding.fabCameraPower.setOnClickListener {
-            toggleCameraPower()
-        }
         binding.btnTurnCameraOn.setOnClickListener {
             toggleCameraPower(true)
         }
@@ -447,24 +381,38 @@ class MainActivity : AppCompatActivity() {
             isPaused = !isPaused
             if (isPaused) {
                 binding.fabPauseResume.setImageResource(R.drawable.ic_play)
-                binding.tvPausedOverlay.visibility = View.VISIBLE
+
                 binding.overlayView.clearBoxes()
                 Toast.makeText(this, "Scanner Paused", Toast.LENGTH_SHORT).show()
             } else {
                 binding.fabPauseResume.setImageResource(R.drawable.ic_pause)
-                binding.tvPausedOverlay.visibility = View.GONE
+
                 Toast.makeText(this, "Scanner Resumed", Toast.LENGTH_SHORT).show()
             }
+            updateLiveCameraControls()
         }
+
+        binding.btnLiveRegister.setOnClickListener { promptLiveRegistration() }
+        updateLiveCameraControls()
 
         // Switch Camera (Front / Rear)
         binding.fabSwitchCamera.setOnClickListener {
-            lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
+            val nextLens = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
                 CameraSelector.LENS_FACING_FRONT
             } else {
                 CameraSelector.LENS_FACING_BACK
             }
-            startCamera()
+            val selector = CameraSelector.Builder().requireLensFacing(nextLens).build()
+            if (runCatching { cameraProvider?.hasCamera(selector) }.getOrNull() != true) {
+                Toast.makeText(this, "Other camera unavailable", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val previousLens = lensFacing
+            lensFacing = nextLens
+            if (!bindCameraUseCases()) {
+                lensFacing = previousLens
+                bindCameraUseCases()
+            }
         }
 
         // Flashlight Torch Toggle
@@ -498,10 +446,279 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupNavigation() {
+        binding.mainNavigation.setOnItemSelectedListener { item -> showPage(item.itemId) }
+        showPage(binding.mainNavigation.selectedItemId)
+        binding.btnCameraOptions.setOnClickListener { anchor ->
+            androidx.appcompat.widget.PopupMenu(this, anchor).apply {
+                inflate(R.menu.main_menu)
+                menu.findItem(R.id.action_hide_camera_preview).apply {
+                    title = if (isStealthMode) "Show camera preview" else "Hide camera preview"
+                    isEnabled = !isCameraPoweredOff
+                }
+                menu.findItem(R.id.action_toggle_camera_power).title =
+                    if (isCameraPoweredOff) "Turn camera on" else "Turn camera off"
+                setOnMenuItemClickListener { item ->
+                    when (item.itemId) {
+                        R.id.action_hide_camera_preview -> toggleStealthMode()
+                        R.id.action_toggle_camera_power -> toggleCameraPower()
+                        else -> return@setOnMenuItemClickListener false
+                    }
+                    true
+                }
+                show()
+            }
+        }
+    }
+
+    private fun showPage(id: Int): Boolean {
+        val page = when (id) {
+            R.id.nav_camera -> binding.pageCamera to "Live Camera"
+            R.id.nav_library -> binding.pageLibrary to "Face Library"
+            R.id.nav_history -> binding.pageHistory to "Detection History"
+            R.id.nav_settings -> binding.pageSettings to "Settings"
+            else -> return false
+        }
+        listOf(binding.pageCamera, binding.pageLibrary, binding.pageHistory, binding.pageSettings)
+            .forEach { it.visibility = if (it == page.first) View.VISIBLE else View.GONE }
+        binding.btnCameraOptions.visibility = if (id == R.id.nav_camera) View.VISIBLE else View.GONE
+        binding.toolbar.title = page.second
+        binding.pageScroll.scrollTo(0, 0)
+        return true
+    }
+
+    private fun updateMatchingSettingsLabels() {
+        binding.btnRegisterMode.text = "Live Register Mode ? ${liveRegisterMode.label}"
+        val sensitivity = when (matchThreshold) {
+            0.70f -> "Strict"
+            0.60f -> "Balanced"
+            0.52f -> "Relaxed"
+            else -> "${(matchThreshold * 100).toInt()}%"
+        }
+        binding.btnMatchingSensitivity.text = "Matching sensitivity ? $sensitivity"
+    }
+
+    private fun showMatchingSensitivity() {
+        val thresholds = floatArrayOf(0.70f, 0.60f, 0.52f)
+        AlertDialog.Builder(this)
+            .setTitle("Matching sensitivity")
+            .setSingleChoiceItems(
+                arrayOf("Strict", "Balanced", "Relaxed / low light"),
+                thresholds.indexOf(matchThreshold)
+            ) { dialog, which ->
+                matchThreshold = thresholds[which]
+                registerPreferences.edit().putFloat("match_threshold", matchThreshold).apply()
+                updateMatchingSettingsLabels()
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun updateLiveCameraControls() {
+        binding.layoutCameraOffOverlay.visibility = if (isCameraPoweredOff) View.VISIBLE else View.GONE
+        binding.layoutStealthModeOverlay.visibility =
+            if (!isCameraPoweredOff && isStealthMode) View.VISIBLE else View.GONE
+        binding.tvPausedOverlay.visibility =
+            if (!isCameraPoweredOff && !isStealthMode && isPaused) View.VISIBLE else View.GONE
+        binding.fabPauseResume.isEnabled = !isCameraPoweredOff
+        binding.fabTorch.isEnabled = !isCameraPoweredOff && camera?.cameraInfo?.hasFlashUnit() == true
+        val cameraName = if (lensFacing == CameraSelector.LENS_FACING_FRONT) "Front" else "Back"
+        val otherCamera = if (cameraName == "Front") "back" else "front"
+        binding.fabSwitchCamera.text = cameraName
+        binding.fabSwitchCamera.contentDescription = "$cameraName camera active. Switch to $otherCamera camera"
+        val deviceCameraAvailable = camera != null && !isCameraPoweredOff
+        binding.fabSwitchCamera.isEnabled = deviceCameraAvailable && !registrationInProgress
+        binding.btnLiveRegister.isEnabled = deviceCameraAvailable && !isStealthMode &&
+            !registrationInProgress && liveRegisterMode != LiveRegisterMode.DISABLED
+    }
+
+    private fun showLiveRegisterMode() {
+        val modes = LiveRegisterMode.entries
+        AlertDialog.Builder(this)
+            .setTitle("Live Register Mode")
+            .setSingleChoiceItems(modes.map { it.label }.toTypedArray(), liveRegisterMode.ordinal) { dialog, which ->
+                registerPreferences.edit().putString("live_register_mode", modes[which].name).apply()
+                updateLiveCameraControls()
+                updateMatchingSettingsLabels()
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun promptLiveRegistration() {
+        val input = EditText(this).apply {
+            hint = "Person name"
+            setSingleLine()
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Live Face Register")
+            .setMessage("Position one face in the camera preview.")
+            .setView(input)
+            .setPositiveButton("Capture", null)
+            .setNegativeButton("Cancel", null)
+            .show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val name = input.text.toString().trim()
+            if (name.isEmpty()) {
+                input.error = "Enter a name"
+                return@setOnClickListener
+            }
+            dialog.dismiss()
+            captureRegisteredFace(name)
+        }
+    }
+
+    private fun captureRegisteredFace(name: String) {
+        val mode = liveRegisterMode
+        if (!binding.btnLiveRegister.isEnabled || mode == LiveRegisterMode.DISABLED) return
+        val requestedFrame = CompletableDeferred<Bitmap?>()
+        registrationFrame.set(requestedFrame)
+        registrationInProgress = true
+        updateLiveCameraControls()
+        lifecycleScope.launch {
+            try {
+                val frame = withTimeoutOrNull(3000) { requestedFrame.await() }
+                if (frame == null) {
+                    Toast.makeText(this@MainActivity, "Could not capture face", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val saved = withContext(Dispatchers.IO) { saveRegisteredCapture(name, frame, mode) }
+                if (saved && mode == LiveRegisterMode.INDEXED) refreshCachedEmbeddings()
+                val message = when {
+                    !saved -> "Capture one clear face that meets the existing filters"
+                    mode == LiveRegisterMode.INDEXED -> "Photo added to Indexed"
+                    else -> "Photo saved in Registered"
+                }
+                Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.e("ScanMe", "Could not save live registration", error)
+                Toast.makeText(this@MainActivity, "Could not save face", Toast.LENGTH_SHORT).show()
+            } finally {
+                registrationFrame.compareAndSet(requestedFrame, null)
+                // Claim and release a completed frame even if cancellation raced delivery.
+                if (!requestedFrame.complete(null)) {
+                    withContext(NonCancellable) {
+                        requestedFrame.await()?.recycle()
+                    }
+                }
+                registrationInProgress = false
+                updateLiveCameraControls()
+            }
+        }
+    }
+
+    private suspend fun saveRegisteredCapture(name: String, frame: Bitmap, mode: LiveRegisterMode): Boolean {
+        val indexer = ReferenceFolderIndexer(this)
+        try {
+            val crop = indexer.extractFaceCrops(frame, requireSingleFace = true).singleOrNull() ?: return false
+            try {
+                val face = indexer.prepareFaceEnrollment(name, crop, thumbnailDirectory = "registered_thumbnails")
+                var saved = false
+                try {
+                    when (mode) {
+                        LiveRegisterMode.INDEXED -> db.withTransaction {
+                            val folder = folderManager.getFolderUri()?.toString() ?: "enrolled"
+                            addToIndex(face, folder, db.faceDao().getReferenceFacesForFolder(folder))
+                        }
+                        LiveRegisterMode.REGISTERED -> db.faceDao().insertRegisteredFace(
+                            RegisteredFaceEntity(
+                                personName = face.personName,
+                                photoUriString = face.photoUriString,
+                                embeddingCsv = face.embeddingCsv,
+                                createdAt = face.createdAt
+                            )
+                        )
+                        LiveRegisterMode.DISABLED -> return false
+                    }
+                    saved = true
+                    return true
+                } finally {
+                    if (!saved) Uri.parse(face.photoUriString).path?.let { File(it).delete() }
+                }
+            } finally {
+                crop.recycle()
+            }
+        } finally {
+            indexer.closeEnrollmentResources()
+        }
+    }
+
+    private suspend fun addToIndex(
+        face: ReferenceFaceEntity,
+        folder: String,
+        indexed: List<ReferenceFaceEntity>
+    ): ReferenceFaceEntity {
+        val embedding = face.embeddingCsv.split(',').map { it.toFloat() }.toFloatArray()
+        val matchingPerson = indexed.asSequence()
+            .mapNotNull { existing ->
+                val values = existing.embeddingCsv.split(',').mapNotNull { it.toFloatOrNull() }
+                if (values.size != embedding.size) return@mapNotNull null
+                val score = embeddingHelper.calculateCosineSimilarity(embedding, values.toFloatArray())
+                if (score >= matchThreshold) existing.personName to score else null
+            }
+            .maxByOrNull { it.second }
+            ?.first
+        val indexedNames = indexed.mapTo(hashSetOf()) { it.personName }
+        val name = matchingPerson ?: generateSequence(1) { it + 1 }
+            .map { if (it == 1) face.personName else "${face.personName} ($it)" }
+            .first { it !in indexedNames }
+        val moved = face.copy(
+            id = 0,
+            personName = name,
+            folderUriString = folder,
+            createdAt = System.currentTimeMillis()
+        )
+        db.faceDao().insertReferenceFace(moved)
+        return moved
+    }
+
+    private fun showRegisteredFaces() {
+        lifecycleScope.launch {
+            val faces = db.faceDao().getRegisteredFaces().map { it.asReferenceFace() }
+            RegisteredFacesDialog(
+                context = this@MainActivity,
+                faces = faces,
+                onIndexedRequested = { showIndexedFacesDialog() },
+                onMoveRequested = { ids -> moveRegisteredFaces(ids) }
+            ).show()
+        }
+    }
+
+    private fun moveRegisteredFaces(ids: Set<Long>) {
+        lifecycleScope.launch {
+            try {
+                val moved = db.withTransaction {
+                    val dao = db.faceDao()
+                    val folder = folderManager.getFolderUri()?.toString() ?: "enrolled"
+                    val indexed = dao.getReferenceFacesForFolder(folder).toMutableList()
+                    val selected = dao.getRegisteredFaces().filter { it.id in ids }
+                    for (entry in selected) {
+                        indexed.add(addToIndex(entry.asReferenceFace(), folder, indexed))
+                        dao.deleteRegisteredFace(entry.id)
+                    }
+                    selected.size
+                }
+                refreshCachedEmbeddings()
+                Toast.makeText(this@MainActivity, "Moved $moved photos to Indexed", Toast.LENGTH_SHORT).show()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.e("ScanMe", "Could not move registered faces", error)
+                Toast.makeText(this@MainActivity, "Could not move registered photos", Toast.LENGTH_LONG).show()
+            }
+            showRegisteredFaces()
+        }
+    }
+
     private fun showIndexedFacesDialog() {
         IndexedFacesDialog(
             context = this,
-            faces = cachedReferenceFaces,
+            faces = cachedReferenceFaces.toList(),
+            onRegisteredRequested = { showRegisteredFaces() },
             onPersonRenamed = { oldName, newName ->
                 lifecycleScope.launch(Dispatchers.IO) {
                     db.faceDao().renamePerson(oldName, newName)
@@ -557,11 +774,19 @@ class MainActivity : AppCompatActivity() {
             .setMessage("This will permanently remove all enrolled people and reference photos from the database.\n\nThis action cannot be undone.")
             .setPositiveButton("Delete All") { _, _ ->
                 lifecycleScope.launch(Dispatchers.IO) {
-                    db.faceDao().deleteAllReferenceFaces()
-                    try {
-                        val cropsDir = java.io.File(filesDir, "face_thumbnails")
-                        cropsDir.deleteRecursively()
-                    } catch (_: Exception) {}
+                    db.withTransaction {
+                        val dao = db.faceDao()
+                        val registeredThumbnailDir = File(filesDir, "registered_thumbnails")
+                        val movedThumbnails = dao.getAllReferenceFaces().mapNotNull { face ->
+                            Uri.parse(face.photoUriString).path?.let(::File)
+                                ?.takeIf { it.parentFile == registeredThumbnailDir }
+                        }
+                        dao.deleteAllReferenceFaces()
+                        try {
+                            File(filesDir, "face_thumbnails").deleteRecursively()
+                            movedThumbnails.forEach { it.delete() }
+                        } catch (_: SecurityException) {}
+                    }
 
                     withContext(Dispatchers.Main) {
                         cachedReferenceFaces.clear()
@@ -664,34 +889,33 @@ class MainActivity : AppCompatActivity() {
             .edit().putBoolean("stealth_mode", isStealthMode).apply()
 
         if (isStealthMode) {
-            binding.layoutStealthModeOverlay.visibility = View.VISIBLE
+
             binding.overlayView.clearBoxes()
-            binding.fabHidePreview.setImageResource(R.drawable.ic_visibility_off)
             Toast.makeText(this, "Stealth Mode Active: Camera preview hidden", Toast.LENGTH_SHORT).show()
         } else {
-            binding.layoutStealthModeOverlay.visibility = View.GONE
-            binding.fabHidePreview.setImageResource(R.drawable.ic_visibility)
+
             Toast.makeText(this, "Camera preview visible", Toast.LENGTH_SHORT).show()
         }
+        updateLiveCameraControls()
     }
 
     private fun toggleCameraPower(powerOn: Boolean? = null) {
         val nextPower = powerOn ?: isCameraPoweredOff
         if (nextPower) {
             isCameraPoweredOff = false
-            binding.layoutCameraOffOverlay.visibility = View.GONE
-            binding.fabCameraPower.setImageResource(android.R.drawable.ic_menu_camera)
+
             bindCameraUseCases()
+            updateLiveCameraControls()
             Toast.makeText(this, "Camera turned on", Toast.LENGTH_SHORT).show()
         } else {
             isCameraPoweredOff = true
             isTorchOn = false
             binding.fabTorch.setImageResource(R.drawable.ic_flashlight_off)
-            binding.layoutCameraOffOverlay.visibility = View.VISIBLE
+
             binding.overlayView.clearBoxes()
-            binding.fabCameraPower.setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
             cameraProvider?.unbindAll()
             camera = null
+            updateLiveCameraControls()
             Toast.makeText(this, "Camera turned off", Toast.LENGTH_SHORT).show()
         }
     }
@@ -724,7 +948,7 @@ class MainActivity : AppCompatActivity() {
             "Default Sound"
         }
         binding.tvSelectedSoundTone.text = "Tone: $title"
-        binding.layoutSelectTone.alpha = if (isSoundEnabled) 1.0f else 0.45f
+        binding.layoutSelectTone.visibility = if (isSoundEnabled) View.VISIBLE else View.GONE
     }
 
     private fun handleMultiplePersonEnrollment(uris: List<Uri>, prefilledName: String? = null) {
@@ -823,7 +1047,10 @@ class MainActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 db.faceDao().getAllDetectionsFlow().collectLatest { list ->
                     detectionAdapter.submitList(list)
-                    binding.tvHistoryHeader.text = "Detection History (${list.size})"
+                    binding.tvHistoryHeader.text = resources.getQuantityString(
+                        R.plurals.detection_count, list.size, list.size
+                    )
+                    binding.btnClearHistory.isEnabled = list.isNotEmpty()
                     if (list.isEmpty()) {
                         binding.tvEmptyHistory.visibility = View.VISIBLE
                         binding.rvDetections.visibility = View.GONE
@@ -997,8 +1224,9 @@ class MainActivity : AppCompatActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
-    private fun bindCameraUseCases() {
-        val provider = cameraProvider ?: return
+    private fun bindCameraUseCases(): Boolean {
+        if (isCameraPoweredOff) return false
+        val provider = cameraProvider ?: return false
         val preview = Preview.Builder()
             .setTargetAspectRatio(AspectRatio.RATIO_16_9)
             .build().also {
@@ -1018,16 +1246,32 @@ class MainActivity : AppCompatActivity() {
             .requireLensFacing(lensFacing)
             .build()
 
-        try {
+        isTorchOn = false
+        binding.fabTorch.setImageResource(R.drawable.ic_flashlight_off)
+        return try {
             provider.unbindAll()
             camera = provider.bindToLifecycle(this, cameraSelector, preview, analysis)
+            true
         } catch (_: Exception) {
+            camera = null
             Toast.makeText(this, "Failed to bind camera use cases", Toast.LENGTH_SHORT).show()
+            false
+        } finally {
+            updateLiveCameraControls()
         }
     }
 
     @androidx.annotation.OptIn(androidx.camera.core.ExperimentalGetImage::class)
     private fun processCameraFrame(imageProxy: ImageProxy) {
+        registrationFrame.getAndSet(null)?.let { request ->
+            val frame = try {
+                registrationBitmap(imageProxy)
+            } catch (error: Exception) {
+                Log.e("ScanMe", "Could not read live registration frame", error)
+                null
+            }
+            if (!request.complete(frame)) frame?.recycle()
+        }
         if (isPaused || isCameraPoweredOff) {
             imageProxy.close()
             return
@@ -1274,6 +1518,20 @@ class MainActivity : AppCompatActivity() {
             }
         } finally {
             imageProxy.close()
+        }
+    }
+
+    private fun registrationBitmap(image: ImageProxy): Bitmap? {
+        val bitmap = imageProxyToBitmapSafe(image) ?: return null
+        val rotation = image.imageInfo.rotationDegrees
+        if (rotation == 0) return bitmap
+        var rotated: Bitmap? = null
+        try {
+            val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+            rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+            return rotated
+        } finally {
+            if (rotated !== bitmap) bitmap.recycle()
         }
     }
 

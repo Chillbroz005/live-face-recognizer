@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/nav_camera" android:title="Camera" android:icon="@android:drawable/ic_menu_camera" />
+    <item android:id="@+id/nav_library" android:title="Library" android:icon="@drawable/ic_view_indexed_faces" />
+    <item android:id="@+id/nav_history" android:title="History" android:icon="@android:drawable/ic_menu_recent_history" />
+    <item android:id="@+id/nav_settings" android:title="Settings" android:icon="@android:drawable/ic_menu_preferences" />
+</menu>

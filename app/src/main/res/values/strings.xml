@@ -13,4 +13,8 @@
     <string name="sensitivity_strict">Strict (70%)</string>
     <string name="sensitivity_balanced">Balanced (60%)</string>
     <string name="sensitivity_relaxed">Relaxed / Low Light (52%)</string>
+    <plurals name="detection_count">
+        <item quantity="one">%d detection</item>
+        <item quantity="other">%d detections</item>
+    </plurals>
 </resources>

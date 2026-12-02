@@ -12,8 +12,18 @@ import com.example.scanme.databinding.ItemIndexedFaceBinding
 
 class IndexedFaceAdapter(
     private val onFaceClick: (ReferenceFaceEntity) -> Unit,
-    private val onFaceDelete: ((ReferenceFaceEntity) -> Unit)? = null
+    private val onFaceDelete: ((ReferenceFaceEntity) -> Unit)? = null,
+    private val showPersonName: Boolean = false
 ) : ListAdapter<ReferenceFaceEntity, IndexedFaceAdapter.FaceViewHolder>(DiffCallback) {
+
+    var isSelectionMode: Boolean = false
+        set(value) {
+            field = value
+            notifyDataSetChanged()
+        }
+
+    val selectedIds = mutableSetOf<Long>()
+    var onSelectionChanged: (() -> Unit)? = null
 
     object DiffCallback : DiffUtil.ItemCallback<ReferenceFaceEntity>() {
         override fun areItemsTheSame(oldItem: ReferenceFaceEntity, newItem: ReferenceFaceEntity): Boolean =
@@ -27,7 +37,7 @@ class IndexedFaceAdapter(
         RecyclerView.ViewHolder(binding.root) {
 
         fun bind(item: ReferenceFaceEntity, position: Int) {
-            binding.tvFacePersonName.text = "Photo ${position + 1}"
+            binding.tvFacePersonName.text = if (showPersonName) item.personName else "Photo ${position + 1}"
 
             Glide.with(binding.ivFaceThumbnail.context)
                 .load(Uri.parse(item.photoUriString))
@@ -35,17 +45,35 @@ class IndexedFaceAdapter(
                 .placeholder(R.drawable.badge_background)
                 .into(binding.ivFaceThumbnail)
 
-            binding.root.setOnClickListener {
-                onFaceClick(item)
-            }
+            if (isSelectionMode) {
+                binding.cbSelectFace.visibility = View.VISIBLE
+                binding.cbSelectFace.setOnCheckedChangeListener(null)
+                binding.cbSelectFace.isChecked = selectedIds.contains(item.id)
+                binding.btnDeleteFaceItem.visibility = View.GONE
 
-            if (onFaceDelete != null) {
-                binding.btnDeleteFaceItem.visibility = View.VISIBLE
-                binding.btnDeleteFaceItem.setOnClickListener {
-                    onFaceDelete.invoke(item)
+                binding.cbSelectFace.setOnCheckedChangeListener { _, isChecked ->
+                    if (isChecked) selectedIds.add(item.id) else selectedIds.remove(item.id)
+                    onSelectionChanged?.invoke()
+                }
+
+                binding.root.setOnClickListener {
+                    binding.cbSelectFace.toggle()
                 }
             } else {
-                binding.btnDeleteFaceItem.visibility = View.GONE
+                binding.cbSelectFace.visibility = View.GONE
+
+                binding.root.setOnClickListener {
+                    onFaceClick(item)
+                }
+
+                if (onFaceDelete != null) {
+                    binding.btnDeleteFaceItem.visibility = View.VISIBLE
+                    binding.btnDeleteFaceItem.setOnClickListener {
+                        onFaceDelete.invoke(item)
+                    }
+                } else {
+                    binding.btnDeleteFaceItem.visibility = View.GONE
+                }
             }
         }
     }
