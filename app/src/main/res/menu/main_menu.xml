@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:id="@+id/action_hide_camera_preview" android:title="Hide camera preview" />
-    <item android:id="@+id/action_toggle_camera_power" android:title="Turn camera off" />
+    <item android:id="@+id/action_flash" android:title="Turn flash on" />
 </menu>

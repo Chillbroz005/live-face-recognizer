@@ -41,7 +41,7 @@ class IndexedFaceAdapter(
 
             Glide.with(binding.ivFaceThumbnail.context)
                 .load(Uri.parse(item.photoUriString))
-                .centerCrop()
+                .circleCrop()
                 .placeholder(R.drawable.badge_background)
                 .into(binding.ivFaceThumbnail)
 

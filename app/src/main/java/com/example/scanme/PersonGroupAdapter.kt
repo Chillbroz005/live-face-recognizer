@@ -53,7 +53,7 @@ class PersonGroupAdapter(
 
             Glide.with(binding.ivPersonThumbnail.context)
                 .load(Uri.parse(item.primaryPhotoUri))
-                .centerCrop()
+                .circleCrop()
                 .placeholder(R.drawable.badge_background)
                 .into(binding.ivPersonThumbnail)
 

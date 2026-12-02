@@ -324,6 +324,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         setupNavigation()
+        binding.btnWhatsAppAlerts.setOnClickListener { showWhatsAppSettings(this) }
+        feedbackHelper.isVoiceEnabled = prefs.getBoolean("pref_voice_enabled", true)
+        binding.switchVoiceAlert.isChecked = feedbackHelper.isVoiceEnabled
+        binding.switchVoiceAlert.setOnCheckedChangeListener { _, enabled ->
+            feedbackHelper.isVoiceEnabled = enabled
+            prefs.edit().putBoolean("pref_voice_enabled", enabled).apply()
+        }
         updateMatchingSettingsLabels()
         binding.btnRegisterMode.setOnClickListener { showLiveRegisterMode() }
         binding.btnMatchingSensitivity.setOnClickListener { showMatchingSensitivity() }
@@ -415,17 +422,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Flashlight Torch Toggle
-        binding.fabTorch.setOnClickListener {
-            if (camera?.cameraInfo?.hasFlashUnit() == true) {
-                isTorchOn = !isTorchOn
-                camera?.cameraControl?.enableTorch(isTorchOn)
-                val icon = if (isTorchOn) R.drawable.ic_flashlight_on else R.drawable.ic_flashlight_off
-                binding.fabTorch.setImageResource(icon)
-            } else {
-                Toast.makeText(this, "Flashlight not available on this camera", Toast.LENGTH_SHORT).show()
-            }
-        }
+        binding.btnPreviewVisibility.setOnClickListener { toggleStealthMode() }
+        binding.btnCameraPower.setOnClickListener { toggleCameraPower() }
 
         // Background Live Detection Switch
         val bgDetectionSaved = prefs.getBoolean("bg_detection_enabled", false)
@@ -452,18 +450,15 @@ class MainActivity : AppCompatActivity() {
         binding.btnCameraOptions.setOnClickListener { anchor ->
             androidx.appcompat.widget.PopupMenu(this, anchor).apply {
                 inflate(R.menu.main_menu)
-                menu.findItem(R.id.action_hide_camera_preview).apply {
-                    title = if (isStealthMode) "Show camera preview" else "Hide camera preview"
-                    isEnabled = !isCameraPoweredOff
+                menu.findItem(R.id.action_flash).apply {
+                    title = if (isTorchOn) "Turn flash off" else "Turn flash on"
+                    isEnabled = !isCameraPoweredOff && camera?.cameraInfo?.hasFlashUnit() == true
                 }
-                menu.findItem(R.id.action_toggle_camera_power).title =
-                    if (isCameraPoweredOff) "Turn camera on" else "Turn camera off"
                 setOnMenuItemClickListener { item ->
-                    when (item.itemId) {
-                        R.id.action_hide_camera_preview -> toggleStealthMode()
-                        R.id.action_toggle_camera_power -> toggleCameraPower()
-                        else -> return@setOnMenuItemClickListener false
-                    }
+                    if (item.itemId != R.id.action_flash) return@setOnMenuItemClickListener false
+                    val currentCamera = camera ?: return@setOnMenuItemClickListener false
+                    isTorchOn = !isTorchOn
+                    currentCamera.cameraControl.enableTorch(isTorchOn)
                     true
                 }
                 show()
@@ -522,7 +517,16 @@ class MainActivity : AppCompatActivity() {
         binding.tvPausedOverlay.visibility =
             if (!isCameraPoweredOff && !isStealthMode && isPaused) View.VISIBLE else View.GONE
         binding.fabPauseResume.isEnabled = !isCameraPoweredOff
-        binding.fabTorch.isEnabled = !isCameraPoweredOff && camera?.cameraInfo?.hasFlashUnit() == true
+        binding.btnPreviewVisibility.isEnabled = !isCameraPoweredOff
+        binding.btnPreviewVisibility.setImageResource(
+            if (isStealthMode) R.drawable.ic_visibility_off else R.drawable.ic_visibility
+        )
+        binding.btnPreviewVisibility.contentDescription =
+            if (isStealthMode) "Show camera preview" else "Hide camera preview"
+        binding.btnCameraPower.alpha = if (isCameraPoweredOff) 0.55f else 1f
+        binding.btnCameraPower.contentDescription =
+            if (isCameraPoweredOff) "Turn camera on" else "Turn camera off"
+
         val cameraName = if (lensFacing == CameraSelector.LENS_FACING_FRONT) "Front" else "Back"
         val otherCamera = if (cameraName == "Front") "back" else "front"
         binding.fabSwitchCamera.text = cameraName
@@ -910,7 +914,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             isCameraPoweredOff = true
             isTorchOn = false
-            binding.fabTorch.setImageResource(R.drawable.ic_flashlight_off)
+
 
             binding.overlayView.clearBoxes()
             cameraProvider?.unbindAll()
@@ -1247,7 +1251,7 @@ class MainActivity : AppCompatActivity() {
             .build()
 
         isTorchOn = false
-        binding.fabTorch.setImageResource(R.drawable.ic_flashlight_off)
+
         return try {
             provider.unbindAll()
             camera = provider.bindToLifecycle(this, cameraSelector, preview, analysis)
