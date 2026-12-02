@@ -275,6 +275,18 @@
                         app:tint="@color/text_primary"
                         android:src="@drawable/ic_pause" />
 
+                    <com.google.android.material.floatingactionbutton.FloatingActionButton
+                        android:id="@+id/btnCameraRegisterMode"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="6dp"
+                        android:contentDescription="Live registration mode"
+                        android:src="@drawable/ic_add_person"
+                        app:backgroundTint="@color/surface"
+                        app:fabCustomSize="36dp"
+                        app:maxImageSize="18dp"
+                        app:tint="@color/text_primary" />
+
                     <Button
                         android:id="@+id/btnLiveRegister"
                         android:layout_width="wrap_content"

@@ -128,7 +128,8 @@ class PersonDetailsDialog(
                             PhotoZoomDialog(
                                 context,
                                 personGroup.personName,
-                                selectedFace.photoUriString
+                                selectedFace.photoUriString,
+                                selectedFace.originalPhotoUriString
                             ).show()
                         } else {
                             personGroup.primaryPhotoUri = selectedFace.photoUriString

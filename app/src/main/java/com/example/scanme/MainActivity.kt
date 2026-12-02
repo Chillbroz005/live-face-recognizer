@@ -59,6 +59,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -131,7 +132,7 @@ class MainActivity : AppCompatActivity() {
                     binding.pbIndexing.progress = current
                     binding.tvFolderStats.text = "Indexing $current/$total: $fileName"
                     binding.btnChangeFolder.isEnabled = false
-                    binding.btnViewFaces.isEnabled = false
+                    binding.btnViewFaces.isEnabled = true
                 }
                 FolderIndexingService.ACTION_DONE -> {
                     isIndexingInProgress = false
@@ -216,9 +217,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val addPersonPickerLauncher = registerForActivityResult(
-        ActivityResultContracts.GetMultipleContents()
+        ActivityResultContracts.OpenMultipleDocuments()
     ) { uris: List<Uri> ->
         if (uris.isNotEmpty()) {
+            for (uri in uris) {
+                try {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (error: SecurityException) {
+                    Log.d("ScanMe", "Photo provider does not grant lasting read access", error)
+                }
+            }
             val targetName = addPersonTargetName
             addPersonTargetName = null
             handleMultiplePersonEnrollment(uris, targetName)
@@ -235,14 +243,7 @@ class MainActivity : AppCompatActivity() {
                 @Suppress("DEPRECATION")
                 result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
             }
-            val uriString = uri?.toString() ?: ""
-            feedbackHelper.soundUriString = uriString
-            getSharedPreferences("scan_me_prefs", Context.MODE_PRIVATE)
-                .edit().putString("pref_sound_uri", uriString).apply()
-
-            updateSoundToneUI()
-            feedbackHelper.playTone()
-            Toast.makeText(this, "Notification tone updated!", Toast.LENGTH_SHORT).show()
+            saveMatchTone(uri)
         }
     }
 
@@ -351,6 +352,7 @@ class MainActivity : AppCompatActivity() {
         }
         updateMatchingSettingsLabels()
         binding.btnRegisterMode.setOnClickListener { showLiveRegisterMode() }
+        binding.btnCameraRegisterMode.setOnClickListener { showLiveRegisterMode() }
         binding.btnMatchingSensitivity.setOnClickListener { showMatchingSensitivity() }
         binding.btnBackupRestore.setOnClickListener { showBackupRestoreDialog() }
         binding.btnDeleteIndexed.setOnClickListener { confirmDeleteAllReferenceFaces() }
@@ -361,7 +363,7 @@ class MainActivity : AppCompatActivity() {
         binding.btnOpenRegistered.setOnClickListener { showRegisteredFaces() }
         binding.btnLibraryAddPerson.setOnClickListener {
             addPersonTargetName = null
-            addPersonPickerLauncher.launch("image/*")
+            addPersonPickerLauncher.launch(arrayOf("image/*"))
         }
 
         binding.cardQuickFolder.setOnClickListener {
@@ -595,6 +597,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateMatchingSettingsLabels() {
         binding.btnRegisterMode.text = "Live Register Mode ? ${liveRegisterMode.label}"
+        binding.btnCameraRegisterMode.contentDescription = "Live registration mode: ${liveRegisterMode.label}"
         val sensitivity = when (matchThreshold) {
             0.70f -> "Strict"
             0.60f -> "Balanced"
@@ -831,9 +834,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showIndexedFacesDialog() {
-        IndexedFacesDialog(
+        val dialog = IndexedFacesDialog(
             context = this,
-            faces = cachedReferenceFaces.toList(),
             onRegisteredRequested = { showRegisteredFaces() },
             onPersonRenamed = { oldName, newName ->
                 lifecycleScope.launch(Dispatchers.IO) {
@@ -857,11 +859,11 @@ class MainActivity : AppCompatActivity() {
             },
             onAddPersonRequested = {
                 addPersonTargetName = null
-                addPersonPickerLauncher.launch("image/*")
+                addPersonPickerLauncher.launch(arrayOf("image/*"))
             },
             onAddPhotosToPerson = { personName ->
                 addPersonTargetName = personName
-                addPersonPickerLauncher.launch("image/*")
+                addPersonPickerLauncher.launch(arrayOf("image/*"))
             },
             onSinglePhotoDeleted = { photoId, personName ->
                 lifecycleScope.launch(Dispatchers.IO) {
@@ -881,7 +883,19 @@ class MainActivity : AppCompatActivity() {
             onDeleteAllRequested = {
                 confirmDeleteAllReferenceFaces()
             }
-        ).show()
+        )
+        dialog.show()
+        val folder = folderManager.getFolderUri()?.toString() ?: "enrolled"
+        val observer = lifecycleScope.launch {
+            db.faceDao().observeReferenceFacesForFolder(folder)
+                .combine(FolderIndexingService.indexPreview) { faces, preview ->
+                    val activePreview = preview?.takeIf { it.folder == folder }
+                    (activePreview?.faces ?: faces) to (activePreview != null)
+                }.collectLatest { (faces, isPreview) ->
+                    dialog.updateFaces(faces, isPreview)
+                }
+        }
+        dialog.setOnDismissListener { observer.cancel() }
     }
 
     private fun confirmDeleteAllReferenceFaces() {
@@ -1051,7 +1065,59 @@ class MainActivity : AppCompatActivity() {
             putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
             putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
         }
-        ringtonePickerLauncher.launch(intent)
+        try {
+            ringtonePickerLauncher.launch(intent)
+        } catch (error: android.content.ActivityNotFoundException) {
+            showLocalTonePicker(currentUri)
+        } catch (error: SecurityException) {
+            showLocalTonePicker(currentUri)
+        }
+    }
+
+    private fun showLocalTonePicker(currentUri: Uri?) {
+        lifecycleScope.launch {
+            val tones = withContext(Dispatchers.IO) {
+                val choices = linkedMapOf(
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION) to "Default notification sound"
+                )
+                try {
+                    val manager = RingtoneManager(this@MainActivity).apply {
+                        setType(RingtoneManager.TYPE_NOTIFICATION)
+                    }
+                    manager.cursor.use { cursor ->
+                        while (cursor.moveToNext()) {
+                            val uri = manager.getRingtoneUri(cursor.position) ?: continue
+                            choices[uri] = cursor.getString(RingtoneManager.TITLE_COLUMN_INDEX)
+                        }
+                    }
+                } catch (error: RuntimeException) {
+                    Log.w("ScanMe", "Notification tone list unavailable", error)
+                }
+                choices.entries.toList()
+            }
+            if (isFinishing || isDestroyed) return@launch
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle("Select Match Sound")
+                .setSingleChoiceItems(
+                    tones.map { it.value }.toTypedArray(),
+                    tones.indexOfFirst { it.key == currentUri }
+                ) { dialog, which ->
+                    saveMatchTone(tones[which].key)
+                    dialog.dismiss()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+        }
+    }
+
+    private fun saveMatchTone(uri: Uri?) {
+        val uriString = uri?.toString().orEmpty()
+        feedbackHelper.soundUriString = uriString
+        getSharedPreferences("scan_me_prefs", Context.MODE_PRIVATE)
+            .edit().putString("pref_sound_uri", uriString).apply()
+        updateSoundToneUI()
+        feedbackHelper.playTone()
+        Toast.makeText(this, "Notification tone updated!", Toast.LENGTH_SHORT).show()
     }
 
     private fun updateSoundToneUI() {
@@ -1156,7 +1222,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupHistoryList() {
         detectionAdapter = DetectionAdapter { record ->
-            PhotoZoomDialog(this, record.personName, record.photoUriString).show()
+            lifecycleScope.launch {
+                val original = db.faceDao().getOriginalPhotoUri(record.photoUriString)
+                PhotoZoomDialog(this@MainActivity, record.personName, record.photoUriString, original).show()
+            }
         }
         binding.rvDetections.layoutManager = LinearLayoutManager(this)
         binding.rvDetections.adapter = detectionAdapter
@@ -1243,7 +1312,7 @@ class MainActivity : AppCompatActivity() {
         binding.pbIndexing.visibility = View.VISIBLE
         binding.pbIndexing.isIndeterminate = true
         binding.btnChangeFolder.isEnabled = false
-        binding.btnViewFaces.isEnabled = false
+        binding.btnViewFaces.isEnabled = true
         binding.tvFolderStats.text = "Indexing in background — you can switch apps safely"
 
         // Hand off to ForegroundService so it survives app going to background
@@ -1837,7 +1906,7 @@ class MainActivity : AppCompatActivity() {
             .into(binding.ivMatchFolderPhoto)
 
         binding.cardLiveMatch.setOnClickListener {
-            PhotoZoomDialog(this, entity.personName, entity.photoUriString).show()
+            PhotoZoomDialog(this, entity.personName, entity.photoUriString, entity.originalPhotoUriString).show()
         }
 
         // Auto-dismiss match banner after 7 seconds of no new match
@@ -1935,7 +2004,7 @@ class MainActivity : AppCompatActivity() {
                 binding.tvFolderStats.text = "Indexing in progress..."
             }
             binding.btnChangeFolder.isEnabled = false
-            binding.btnViewFaces.isEnabled = false
+            binding.btnViewFaces.isEnabled = true
         }
 
         // Re-register receiver for live progress and completion broadcasts

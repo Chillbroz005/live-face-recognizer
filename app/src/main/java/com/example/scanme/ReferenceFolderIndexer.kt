@@ -10,6 +10,7 @@ import android.graphics.Rect
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import androidx.exifinterface.media.ExifInterface
+import androidx.room.withTransaction
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.face.Face
@@ -27,7 +28,8 @@ import kotlin.math.sqrt
 data class IndexProgress(
     val current: Int,
     val total: Int,
-    val name: String
+    val name: String,
+    val previewFaces: List<ReferenceFaceEntity>
 )
 
 data class DetectedFaceCrop(
@@ -235,18 +237,18 @@ class ReferenceFolderIndexer(private val context: Context) {
         val imageFiles = folderManager.listImagesInFolder(folderUri)
         val total = imageFiles.size
 
-        db.faceDao().deleteReferenceFacesForFolder(folderUri.toString())
-
+        val folderUriString = folderUri.toString()
         val rawFaces = mutableListOf<RawDetectedFace>()
+        val previewFaces = mutableListOf<ReferenceFaceEntity>()
+        val previewRepresentatives = mutableMapOf<String, FloatArray>()
+        val previewDuplicates = ReferenceFaceDuplicates()
+        var nextPreviewPerson = 1
+        var previewSnapshot = emptyList<ReferenceFaceEntity>()
 
         // 1. Process all photos: extract all genuine upright faces, save thumbnail, extract embedding
         for ((index, file) in imageFiles.withIndex()) {
             val fileName = file.name ?: "Photo"
             val meaningfulName = extractMeaningfulName(fileName)
-
-            withContext(Dispatchers.Main) {
-                onProgress(IndexProgress(index + 1, total, fileName))
-            }
 
             val faceCrops = extractFaceCropsFromUri(file.uri)
             for (crop in faceCrops) {
@@ -265,15 +267,44 @@ class ReferenceFolderIndexer(private val context: Context) {
                             meaningfulName = meaningfulName
                         )
                     )
+                    var name: String? = null
+                    var best = GRAPH_LINK_THRESHOLD
+                    for ((candidate, reference) in previewRepresentatives) {
+                        val similarity = embeddingHelper.calculateCosineSimilarity(embedding, reference)
+                        if (similarity >= best) {
+                            best = similarity
+                            name = candidate
+                        }
+                    }
+                    val previewName = name ?: meaningfulName ?: "Person ${nextPreviewPerson++}"
+                    previewRepresentatives.putIfAbsent(previewName, embedding)
+                    if (previewDuplicates.addIfDistinct(previewName, embedding)) {
+                        previewFaces.add(
+                            ReferenceFaceEntity(
+                                id = rawFaces.size.toLong(),
+                                personName = previewName,
+                                photoUriString = thumbUri,
+                                folderUriString = folderUriString,
+                                embeddingCsv = "",
+                                originalPhotoUriString = file.uri.toString()
+                            )
+                        )
+                    }
                 } catch (_: Exception) {
                 } finally {
                     crop.recycle()
                 }
             }
+            if (previewSnapshot.size != previewFaces.size) previewSnapshot = previewFaces.toList()
+            val progress = IndexProgress(index + 1, total, fileName, previewSnapshot)
+            withContext(Dispatchers.Main) { onProgress(progress) }
         }
 
         val numFaces = rawFaces.size
-        if (numFaces == 0) return@withContext 0
+        if (numFaces == 0) {
+            db.faceDao().deleteReferenceFacesForFolder(folderUriString)
+            return@withContext 0
+        }
 
         // 2. Connected-Graph Clustering (Union-Find) with average-linkage guard
         val parent = IntArray(numFaces) { it }
@@ -426,7 +457,8 @@ class ReferenceFolderIndexer(private val context: Context) {
         // Sort clusters by count descending (largest person groups first)
         val sortedClusters = finalGroups.values.sortedByDescending { it.size }
         var personNumber = 1
-        var totalInserted = 0
+        val finalized = mutableListOf<ReferenceFaceEntity>()
+        val unusedThumbnails = mutableListOf<String>()
         val duplicates = ReferenceFaceDuplicates()
 
         for (cluster in sortedClusters) {
@@ -435,22 +467,29 @@ class ReferenceFolderIndexer(private val context: Context) {
 
             for (item in cluster) {
                 if (!duplicates.addIfDistinct(personName, item.embedding)) {
-                    Uri.parse(item.faceThumbnailUri).path?.let { File(it).delete() }
+                    unusedThumbnails.add(item.faceThumbnailUri)
                     continue
                 }
                 val entity = ReferenceFaceEntity(
                     personName = personName,
                     photoUriString = item.faceThumbnailUri,
-                    folderUriString = folderUri.toString(),
+                    folderUriString = folderUriString,
                     embeddingCsv = item.embeddingCsv,
                     originalPhotoUriString = item.originalUri
                 )
-                db.faceDao().insertReferenceFace(entity)
-                totalInserted++
+                finalized.add(entity)
             }
         }
 
-        totalInserted
+        db.withTransaction {
+            val dao = db.faceDao()
+            dao.deleteReferenceFacesForFolder(folderUriString)
+            if (finalized.isNotEmpty()) dao.insertReferenceFaces(finalized)
+        }
+        for (thumbnail in unusedThumbnails) {
+            Uri.parse(thumbnail).path?.let { File(it).delete() }
+        }
+        finalized.size
     }
 
     suspend fun enrollSingleFaceCrop(

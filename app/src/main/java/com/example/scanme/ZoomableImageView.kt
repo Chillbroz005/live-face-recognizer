@@ -59,8 +59,9 @@ class ZoomableImageView @JvmOverloads constructor(
                 if (currentScale > 1.2f) {
                     resetZoom()
                 } else {
+                    resetZoom()
                     currentScale = 2.5f
-                    currentMatrix.setScale(2.5f, 2.5f, e.x, e.y)
+                    currentMatrix.postScale(2.5f, 2.5f, e.x, e.y)
                     fixTranslation()
                     imageMatrix = currentMatrix
                 }

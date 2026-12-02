@@ -77,6 +77,12 @@ interface FaceDao {
     @Query("SELECT * FROM reference_faces WHERE folderUriString = :folderUri")
     suspend fun getReferenceFacesForFolder(folderUri: String): List<ReferenceFaceEntity>
 
+    @Query("SELECT * FROM reference_faces WHERE folderUriString = :folderUri ORDER BY id")
+    fun observeReferenceFacesForFolder(folderUri: String): Flow<List<ReferenceFaceEntity>>
+
+    @Query("SELECT originalPhotoUriString FROM reference_faces WHERE photoUriString = :thumbnail AND originalPhotoUriString != '' LIMIT 1")
+    suspend fun getOriginalPhotoUri(thumbnail: String): String?
+
     @Query("SELECT COUNT(*) FROM reference_faces WHERE folderUriString = :folderUri")
     suspend fun countReferenceFaces(folderUri: String): Int
 

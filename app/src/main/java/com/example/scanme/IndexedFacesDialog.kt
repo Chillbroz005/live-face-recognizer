@@ -17,7 +17,6 @@ import com.example.scanme.databinding.DialogIndexedFacesBinding
 
 class IndexedFacesDialog(
     context: Context,
-    private val faces: List<ReferenceFaceEntity>,
     private val onRegisteredRequested: () -> Unit,
     private val onPersonRenamed: (oldName: String, newName: String) -> Unit,
     private val onPersonDeleted: (personName: String) -> Unit,
@@ -34,6 +33,7 @@ class IndexedFacesDialog(
     private lateinit var adapter: PersonGroupAdapter
     private val preferences = context.getSharedPreferences("scan_me_prefs", Context.MODE_PRIVATE)
     private var newestFirst = preferences.getBoolean("indexed_newest_first", true)
+    private var preview = false
     private val personGroups = mutableListOf<PersonGroup>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -101,10 +101,15 @@ class IndexedFacesDialog(
             }
         }
 
-        buildPersonGroups()
-
         adapter = PersonGroupAdapter(
-            onPersonClick = { selectedGroup ->
+            onPersonClick = click@{ selectedGroup ->
+                if (preview) {
+                    val face = selectedGroup.entities.firstOrNull { it.photoUriString == selectedGroup.primaryPhotoUri }
+                    PhotoZoomDialog(
+                        context, selectedGroup.personName, selectedGroup.primaryPhotoUri, face?.originalPhotoUriString
+                    ).show()
+                    return@click
+                }
                 PersonDetailsDialog(
                     context = context,
                     personGroup = selectedGroup,
@@ -137,40 +142,32 @@ class IndexedFacesDialog(
             onPersonDelete = { selectedGroup ->
                 confirmDeletePerson(selectedGroup)
             },
-            onSelectionChanged = {
+            onSelectionChanged = { selected ->
+                personGroups.firstOrNull { it.personName == selected.personName }?.apply {
+                    isSelected = selected.isSelected
+                    selectedAt = selected.selectedAt
+                }
                 if (adapter.isMergeMode) updateMergeBarState()
                 if (adapter.isDeleteMode) updateDeleteBarState()
             }
         )
 
-        val prefs = context.getSharedPreferences("scan_me_prefs", Context.MODE_PRIVATE)
-        var isGridView = prefs.getBoolean("pref_indexed_grid_view", true)
-        binding.rvIndexedFaces.layoutManager = if (isGridView) {
-            GridLayoutManager(context, 2)
-        } else {
-            androidx.recyclerview.widget.LinearLayoutManager(context)
-        }
-        binding.rvIndexedFaces.adapter = adapter
-
-        val btnToggleView = android.widget.Button(context).apply {
-            text = if (isGridView) "List" else "Grid"
-            setTextColor(Color.parseColor("#38BDF8"))
-            setBackgroundColor(Color.TRANSPARENT)
-            textSize = 12f
-            setPadding(12, 0, 12, 0)
-            setOnClickListener {
-                isGridView = !isGridView
-                prefs.edit().putBoolean("pref_indexed_grid_view", isGridView).apply()
-                text = if (isGridView) "List" else "Grid"
-                binding.rvIndexedFaces.layoutManager = if (isGridView) {
-                    GridLayoutManager(context, 2)
-                } else {
-                    androidx.recyclerview.widget.LinearLayoutManager(context)
-                }
+        var isGridView = preferences.getBoolean("pref_indexed_grid_view", true)
+        fun updateLayout() {
+            binding.btnIndexedLayout.text = if (isGridView) "List" else "Grid"
+            binding.rvIndexedFaces.layoutManager = if (isGridView) {
+                GridLayoutManager(context, 2)
+            } else {
+                androidx.recyclerview.widget.LinearLayoutManager(context)
             }
         }
-        binding.indexedActions.addView(btnToggleView)
-        adapter.submitList(personGroups.toList())
+        updateLayout()
+        binding.rvIndexedFaces.adapter = adapter
+        binding.btnIndexedLayout.setOnClickListener {
+            isGridView = !isGridView
+            preferences.edit().putBoolean("pref_indexed_grid_view", isGridView).apply()
+            updateLayout()
+        }
 
         // Merge mode toggle
         binding.btnMergeInDialog.setOnClickListener {
@@ -260,20 +257,41 @@ class IndexedFacesDialog(
         updateCountHeader()
     }
 
-    private fun buildPersonGroups() {
+    fun updateFaces(faces: List<ReferenceFaceEntity>, isPreview: Boolean) {
+        val previous = personGroups.associateBy { it.personName }
         personGroups.clear()
-        val groupedMap = faces.groupBy { it.personName }
-        for ((name, list) in groupedMap) {
+        for ((name, facesForPerson) in faces.groupBy { it.personName }) {
+            val existing = previous[name]
             personGroups.add(
                 PersonGroup(
                     personName = name,
-                    primaryPhotoUri = list.first().photoUriString,
-                    photoCount = list.size,
-                    entities = list.toMutableList()
+                    primaryPhotoUri = facesForPerson.first().photoUriString,
+                    photoCount = facesForPerson.size,
+                    entities = facesForPerson.toMutableList(),
+                    isSelected = existing?.isSelected == true,
+                    selectedAt = existing?.selectedAt ?: 0L
                 )
             )
         }
+        val wasPreview = preview
+        preview = isPreview
+        if (preview && !wasPreview) {
+            adapter.isMergeMode = false
+            adapter.isDeleteMode = false
+            binding.layoutMergeBar.visibility = View.GONE
+            binding.layoutDeleteSelectionBar.visibility = View.GONE
+            clearSelections()
+        }
+        adapter.allowDelete = !isPreview
+        binding.btnAddPersonInDialog.isEnabled = !isPreview
+        binding.btnDeleteAllInDialog.isEnabled = !isPreview
+        binding.btnMergeInDialog.isEnabled = !isPreview
+        binding.btnSelectFolderEmpty.isEnabled = !isPreview
         sortPersonGroups()
+        adapter.submitList(personGroups.toList())
+        updateCountHeader()
+        if (adapter.isMergeMode) updateMergeBarState()
+        if (adapter.isDeleteMode) updateDeleteBarState()
     }
 
     private fun sortPersonGroups() {
@@ -281,7 +299,10 @@ class IndexedFacesDialog(
         val photoOrder = if (newestFirst) order.reversed() else order
         personGroups.forEach { group ->
             group.entities.sortWith(photoOrder)
-            group.entities.firstOrNull()?.let { group.primaryPhotoUri = it.photoUriString }
+            val preferred = preferences.getString("pref_main_pic_${group.personName}", null)
+            val primary = group.entities.firstOrNull { it.photoUriString == preferred }
+                ?: group.entities.firstOrNull()
+            primary?.let { group.primaryPhotoUri = it.photoUriString }
         }
         personGroups.sortWith(compareBy(nullsLast(photoOrder)) { it.entities.firstOrNull() })
     }
@@ -289,7 +310,11 @@ class IndexedFacesDialog(
     private fun updateCountHeader() {
         val peopleCount = personGroups.size
         val totalPhotos = personGroups.sumOf { it.photoCount }
-        binding.tvIndexedCount.text = "$peopleCount people ($totalPhotos photos)"
+        binding.tvIndexedCount.text = if (preview) {
+            "$peopleCount people ($totalPhotos photos) · Indexing"
+        } else {
+            "$peopleCount people ($totalPhotos photos)"
+        }
 
         if (personGroups.isEmpty()) {
             binding.layoutEmptyIndexed.visibility = View.VISIBLE

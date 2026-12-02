@@ -18,6 +18,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 /**
@@ -27,7 +29,12 @@ import kotlinx.coroutines.withContext
  */
 class FolderIndexingService : Service() {
 
+    data class IndexPreview(val folder: String, val faces: List<ReferenceFaceEntity>)
+
     companion object {
+        private val livePreview = MutableStateFlow<IndexPreview?>(null)
+        val indexPreview = livePreview.asStateFlow()
+
         const val ACTION_START    = "com.example.scanme.ACTION_INDEX_START"
         const val ACTION_PROGRESS = "com.example.scanme.ACTION_INDEX_PROGRESS"
         const val ACTION_DONE     = "com.example.scanme.ACTION_INDEX_DONE"
@@ -110,11 +117,13 @@ class FolderIndexingService : Service() {
                 lastProgressCurrent = 0
                 lastProgressTotal = 0
                 lastProgressFileName = ""
+                livePreview.value = IndexPreview(current.folderUri.toString(), emptyList())
                 val result = index(current)
                 request = pendingRequest
                 pendingRequest = null
                 if (request == null) {
                     isRunning = false
+                    livePreview.value = null
                     if (result.failed) showErrorNotification()
                     else showDoneNotification(result.people, result.count)
                     sendBroadcast(Intent(ACTION_DONE).apply {
@@ -148,6 +157,7 @@ class FolderIndexingService : Service() {
                 lastProgressCurrent = progress.current
                 lastProgressTotal = progress.total
                 lastProgressFileName = progress.name
+                livePreview.value = IndexPreview(folderUri.toString(), progress.previewFaces)
 
                 updateNotification(
                     "Indexing ${progress.current}/${progress.total}",
@@ -243,6 +253,7 @@ class FolderIndexingService : Service() {
 
     override fun onDestroy() {
         serviceScope.cancel()
+        livePreview.value = null
         isRunning = false
         super.onDestroy()
     }

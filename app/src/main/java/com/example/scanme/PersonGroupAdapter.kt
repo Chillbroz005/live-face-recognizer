@@ -13,7 +13,7 @@ import com.example.scanme.databinding.ItemPersonGroupBinding
 class PersonGroupAdapter(
     private val onPersonClick: (PersonGroup) -> Unit,
     private val onPersonDelete: (PersonGroup) -> Unit,
-    private val onSelectionChanged: () -> Unit
+    private val onSelectionChanged: (PersonGroup) -> Unit
 ) : ListAdapter<PersonGroup, PersonGroupAdapter.PersonViewHolder>(DiffCallback) {
 
     var isMergeMode: Boolean = false
@@ -24,6 +24,13 @@ class PersonGroupAdapter(
 
     var isDeleteMode: Boolean = false
         set(value) {
+            field = value
+            notifyDataSetChanged()
+        }
+
+    var allowDelete: Boolean = true
+        set(value) {
+            if (field == value) return
             field = value
             notifyDataSetChanged()
         }
@@ -45,6 +52,16 @@ class PersonGroupAdapter(
     inner class PersonViewHolder(private val binding: ItemPersonGroupBinding) :
         RecyclerView.ViewHolder(binding.root) {
 
+        private fun currentItem(): PersonGroup? =
+            currentList.getOrNull(bindingAdapterPosition)
+
+        private fun setSelected(isChecked: Boolean) {
+            val item = currentItem() ?: return
+            item.isSelected = isChecked
+            item.selectedAt = if (isChecked) System.currentTimeMillis() else 0L
+            onSelectionChanged(item)
+        }
+
         fun bind(item: PersonGroup) {
             binding.tvPersonGroupName.text = item.personName
             val countText = if (item.photoCount == 1) "1 Photo" else "${item.photoCount} Photos"
@@ -64,35 +81,23 @@ class PersonGroupAdapter(
                 binding.btnDeleteGroup.visibility = View.GONE
 
                 binding.cbSelectPerson.setOnCheckedChangeListener { _, isChecked ->
-                    item.isSelected = isChecked
-                    item.selectedAt = if (isChecked) System.currentTimeMillis() else 0L
-                    onSelectionChanged()
+                    setSelected(isChecked)
                 }
 
                 binding.root.setOnClickListener {
-                    val newState = !item.isSelected
-                    item.isSelected = newState
-                    item.selectedAt = if (newState) System.currentTimeMillis() else 0L
-                    binding.cbSelectPerson.setOnCheckedChangeListener(null)
-                    binding.cbSelectPerson.isChecked = newState
-                    binding.cbSelectPerson.setOnCheckedChangeListener { _, isChecked ->
-                        item.isSelected = isChecked
-                        item.selectedAt = if (isChecked) System.currentTimeMillis() else 0L
-                        onSelectionChanged()
-                    }
-                    onSelectionChanged()
+                    if (currentItem() != null) binding.cbSelectPerson.toggle()
                 }
             } else {
                 binding.cbSelectPerson.setOnCheckedChangeListener(null)
                 binding.cbSelectPerson.visibility = View.GONE
-                binding.btnDeleteGroup.visibility = View.VISIBLE
+                binding.btnDeleteGroup.visibility = if (allowDelete) View.VISIBLE else View.GONE
 
                 binding.btnDeleteGroup.setOnClickListener {
-                    onPersonDelete(item)
+                    if (allowDelete) currentItem()?.let(onPersonDelete)
                 }
 
                 binding.root.setOnClickListener {
-                    onPersonClick(item)
+                    currentItem()?.let(onPersonClick)
                 }
             }
         }
