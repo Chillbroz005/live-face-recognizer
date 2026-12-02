@@ -499,7 +499,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showMatchingSensitivity() {
-        val thresholds = floatArrayOf(0.70f, 0.60f, 0.52f)
+        val thresholds = listOf(0.70f, 0.60f, 0.52f)
         AlertDialog.Builder(this)
             .setTitle("Matching sensitivity")
             .setSingleChoiceItems(
