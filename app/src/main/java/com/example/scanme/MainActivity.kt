@@ -166,19 +166,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Body & Face Continuity Tracker
     private data class ActiveBodyTrack(
         val personName: String,
-        val matchedEntity: ReferenceFaceEntity,
-        var lastFaceBox: RectF,
-        var lastTorsoBox: RectF,
-        var confidence: Float,
-        var lastFaceMatchTime: Long,
-        var lastSeenTime: Long,
-        var framesSinceFaceMatch: Int = 0
+        val faceBox: RectF,
+        val lastFaceMatchTime: Long
     )
+
     private var activeBodyTrack: ActiveBodyTrack? = null
-    private var frameCounter = 0
+    @Volatile private var cameraFrameTooDark = false
     private val faceMatchGeneration = java.util.concurrent.atomic.AtomicInteger()
     private var recentMatchGeneration = -1
     private var recentFaceMatches = emptyMap<Int, RecentFaceMatch>()
@@ -1502,22 +1497,37 @@ class MainActivity : AppCompatActivity() {
         val inputImage = InputImage.fromMediaImage(mediaImage, rotation)
 
         val monitor = MatchMonitor.beginFrame(imageProxy.imageInfo.timestamp)
-        var generation = 0
+        var generation = faceMatchGeneration.get()
         var completed = false
         try {
+            if (imageProxy.format == android.graphics.ImageFormat.YUV_420_888) {
+                val luma = imageProxy.planes[0]
+                if (isNearBlackFrame(luma.buffer, imageProxy.width, imageProxy.height, luma.rowStride, luma.pixelStride)) {
+                    if (!cameraFrameTooDark) generation = faceMatchGeneration.incrementAndGet()
+                    cameraFrameTooDark = true
+                    activeBodyTrack = null
+                    recentFaceMatches = emptyMap()
+                    completed = true
+                    runOnUiThread {
+                        binding.cardLiveMatch.visibility = View.GONE
+                        if (isStealthMode || isPaused || isCameraPoweredOff) {
+                            binding.overlayView.clearBoxes()
+                        } else {
+                            binding.overlayView.showStatus(getString(R.string.camera_too_dark))
+                        }
+                    }
+                    return
+                }
+            }
+            cameraFrameTooDark = false
             val detectionStarted = if (monitor != null) System.nanoTime() else 0L
             val task = liveDetector.process(inputImage)
             val faces = Tasks.await(task)
             monitor?.detection(detectionStarted, faces.size)
 
             val boxes = mutableListOf<FaceBox>()
-            val now = System.currentTimeMillis()
-            frameCounter++
-
-            // Clean up stale body track older than 4 seconds
-            if (activeBodyTrack != null && (now - activeBodyTrack!!.lastSeenTime > 4000L)) {
-                activeBodyTrack = null
-            }
+            val unmatchedBoxes = mutableListOf<Int>()
+            val now = android.os.SystemClock.elapsedRealtime()
 
             val previewW = binding.previewView.width.toFloat()
             val previewH = binding.previewView.height.toFloat()
@@ -1550,6 +1560,7 @@ class MainActivity : AppCompatActivity() {
             if (generation != recentMatchGeneration) {
                 recentMatchGeneration = generation
                 recentFaceMatches = emptyMap()
+                activeBodyTrack = null
             }
             val reusedMatches = faces.mapNotNull { face ->
                 val id = face.trackingId ?: return@mapNotNull null
@@ -1560,6 +1571,8 @@ class MainActivity : AppCompatActivity() {
                 ) id to match else null
             }.toMap()
             val nextMatches = mutableMapOf<Int, RecentFaceMatch>()
+            val previousBodyTrack = activeBodyTrack?.takeIf { now - it.lastFaceMatchTime <= 3500L }
+            var hasDirectMatch = false
 
             // Extract upright frame bitmap matching ML Kit coordinate space
             val uprightFrame = if (faces.size > reusedMatches.size && parsedEmbeddings.isNotEmpty()) {
@@ -1688,68 +1701,32 @@ class MainActivity : AppCompatActivity() {
                         )
                     }
                     val percent = (matchedScore * 100).toInt()
-                    val torsoBox = RectF(
-                        scaledBox.left - scaledBox.width() * 0.2f,
-                        scaledBox.bottom,
-                        scaledBox.right + scaledBox.width() * 0.2f,
-                        scaledBox.bottom + scaledBox.height() * 1.4f
-                    )
-                    activeBodyTrack = ActiveBodyTrack(
-                        personName = matchedName!!,
-                        matchedEntity = matchedEntity!!,
-                        lastFaceBox = scaledBox,
-                        lastTorsoBox = torsoBox,
-                        confidence = matchedScore,
-                        lastFaceMatchTime = now,
-                        lastSeenTime = now,
-                        framesSinceFaceMatch = 0
-                    )
+                    hasDirectMatch = true
+                    activeBodyTrack = ActiveBodyTrack(matchedName!!, scaledBox, now)
                     boxes.add(FaceBox(scaledBox, "$matchedName ($percent%)", isMatched = true, isBodyTracked = false))
-                    handlePositiveMatch(matchedEntity!!, matchedScore)
+                    handlePositiveMatch(matchedEntity!!, matchedScore, generation)
                 } else {
-                    // Check if this detected face correlates with our active tracked person
-                    val track = activeBodyTrack
-                    val isTrackedFaceContinuation = track != null && (now - track.lastFaceMatchTime <= 3500L) &&
-                        (calculateIOU(scaledBox, track.lastFaceBox) > 0.15f ||
-                         (kotlin.math.abs(scaledBox.centerX() - track.lastFaceBox.centerX()) < scaledBox.width() * 0.75f &&
-                          kotlin.math.abs(scaledBox.centerY() - track.lastFaceBox.centerY()) < scaledBox.height() * 0.75f))
-
-                    if (isTrackedFaceContinuation && track != null) {
-                        track.lastFaceBox = scaledBox
-                        track.lastTorsoBox = RectF(
-                            scaledBox.left - scaledBox.width() * 0.2f,
-                            scaledBox.bottom,
-                            scaledBox.right + scaledBox.width() * 0.2f,
-                            scaledBox.bottom + scaledBox.height() * 1.4f
-                        )
-                        track.lastSeenTime = now
-                        track.framesSinceFaceMatch++
-
-                        if (track.framesSinceFaceMatch > 2) {
-                            boxes.add(FaceBox(scaledBox, "${track.personName} (Body Tracked)", isMatched = false, isBodyTracked = true))
-                        } else {
-                            val p = (track.confidence * 100).toInt()
-                            boxes.add(FaceBox(scaledBox, "${track.personName} ($p%)", isMatched = true, isBodyTracked = false))
-                        }
+                    val percent = (matchedScore * 100).toInt()
+                    val label = if (percent > 0) {
+                        "Scanning ($percent%)"
                     } else {
-                        val percent = (matchedScore * 100).toInt()
-                        val label = if (matchedName != null && percent >= 30) {
-                            "Scanning $matchedName ($percent%)"
-                        } else if (percent > 0) {
-                            "Scanning ($percent%)"
-                        } else {
-                            "Scanning..."
-                        }
-                        boxes.add(FaceBox(scaledBox, label, isMatched = false, isBodyTracked = false))
+                        "Scanning..."
                     }
+                    unmatchedBoxes.add(boxes.size)
+                    boxes.add(FaceBox(scaledBox, label, isMatched = false))
                 }
             }
 
-            // Continuity fallback when face is turned completely away or occluded (no face detected)
-            if (faces.isEmpty()) {
-                val track = activeBodyTrack
-                if (track != null && (now - track.lastFaceMatchTime <= 3000L)) {
-                    boxes.add(FaceBox(track.lastTorsoBox, "${track.personName} (Body Tracked)", isMatched = false, isBodyTracked = true))
+            // Carry a name only when one detection clearly overlaps the last confirmed face.
+            if (!hasDirectMatch && previousBodyTrack != null) {
+                val continuation = bestContinuation(unmatchedBoxes) { index ->
+                    calculateIOU(boxes[index].rect, previousBodyTrack.faceBox)
+                }
+                if (continuation != null) {
+                    boxes[continuation] = boxes[continuation].copy(
+                        label = "${previousBodyTrack.personName} (Body Tracked)",
+                        isBodyTracked = true
+                    )
                 }
             }
 
@@ -1845,7 +1822,7 @@ class MainActivity : AppCompatActivity() {
         return nv21
     }
 
-    private fun handlePositiveMatch(entity: ReferenceFaceEntity, score: Float) {
+    private fun handlePositiveMatch(entity: ReferenceFaceEntity, score: Float, generation: Int) {
         val now = System.currentTimeMillis()
         val lastTime = lastDetectionTimestamps[entity.personName] ?: 0L
 
@@ -1873,7 +1850,9 @@ class MainActivity : AppCompatActivity() {
                         notificationHelper.notifyFaceMatched(entity.personName, score, count)
                     }
 
-                    showMatchBanner(entity, count, score, now)
+                    if (generation == faceMatchGeneration.get()) {
+                        showMatchBanner(entity, count, score, now)
+                    }
 
                     val bgEnabled = binding.switchBackgroundDetection.isChecked
                     if (isAppInBackground && bgEnabled) {
@@ -1890,6 +1869,7 @@ class MainActivity : AppCompatActivity() {
         score: Float,
         timestamp: Long
     ) {
+        if (cameraFrameTooDark) return
         binding.cardLiveMatch.visibility = View.VISIBLE
         binding.tvMatchPersonName.text = entity.personName
         val percent = (score * 100).toInt()

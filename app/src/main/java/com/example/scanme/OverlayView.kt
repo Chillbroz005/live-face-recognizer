@@ -21,6 +21,7 @@ class OverlayView @JvmOverloads constructor(
 ) : View(context, attrs, defStyleAttr) {
 
     private val boxes = mutableListOf<FaceBox>()
+    private var status: String? = null
 
     private val matchedBoxPaint = Paint().apply {
         color = 0xFF10B981.toInt()
@@ -58,18 +59,38 @@ class OverlayView @JvmOverloads constructor(
     }
 
     fun updateBoxes(newBoxes: List<FaceBox>) {
+        clearStatus()
         boxes.clear()
         boxes.addAll(newBoxes)
         postInvalidate()
     }
 
+    fun showStatus(message: String) {
+        if (status == message) return
+        boxes.clear()
+        status = message
+        contentDescription = message
+        postInvalidate()
+    }
+
+    private fun clearStatus() {
+        if (status == null) return
+        status = null
+        contentDescription = null
+    }
+
     fun clearBoxes() {
+        clearStatus()
         boxes.clear()
         postInvalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        status?.let { message ->
+            val x = (width - textPaint.measureText(message)) / 2f
+            canvas.drawText(message, x, (height - textPaint.ascent() - textPaint.descent()) / 2f, textPaint)
+        }
         for (box in boxes) {
             val paint = when {
                 box.isMatched -> matchedBoxPaint

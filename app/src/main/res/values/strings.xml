@@ -24,4 +24,5 @@
     <string name="monitor_started">Match monitoring started for 5 minutes</string>
     <string name="monitor_stopped">Match monitoring stopped</string>
     <string name="monitor_share">Share report</string>
+    <string name="camera_too_dark">Too dark to recognize</string>
 </resources>
